@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 
+#include "render/RenderAPI.h"
 #include "game/game.h"
 #include "game/game_scene.h"
 #include "game/inventory_scene.h"
@@ -39,18 +40,18 @@ CGameManager::~CGameManager()
 
 void CGameManager::Init()
 {
-  InitWindow(CGameManager::sm_uVirtualWindowWidth, CGameManager::sm_uVirtualWindowHeight, "alchemistra");
-  SetTargetFPS(60);
+#ifdef ALCHEMISTRA_HEADLESS
+  render::Initialize({ (int)sm_uVirtualWindowWidth, (int)sm_uVirtualWindowHeight, "alchemistra" }, render::Backend::Headless);
+#else
+  render::Initialize({ (int)sm_uVirtualWindowWidth, (int)sm_uVirtualWindowHeight, "alchemistra" }, render::Backend::Vulkan);
+#endif
+  render::SetTargetFPS(60);
 
-  m_oRenderTarget = LoadRenderTexture(CGameManager::sm_uWindowWidth, CGameManager::sm_uWindowHeight);
-  SetTextureFilter(m_oRenderTarget.texture, TEXTURE_FILTER_POINT);
-
-  m_spTriangle  = std::make_shared<Texture2D>(LoadTexture("assets/triangle.png"));
-  m_spSquare    = std::make_shared<Texture2D>(LoadTexture("assets/square.png"));
-  m_spPentagon  = std::make_shared<Texture2D>(LoadTexture("assets/pentagon.png"));
-  m_spCircle    = std::make_shared<Texture2D>(LoadTexture("assets/circle.png"));
-
-  m_spPotion    = std::make_shared<Texture2D>(LoadTexture("assets/potion.png"));
+  m_spTriangle  = std::make_shared<render::Texture>(render::LoadTexture("assets/triangle.png"));
+  m_spSquare    = std::make_shared<render::Texture>(render::LoadTexture("assets/square.png"));
+  m_spPentagon  = std::make_shared<render::Texture>(render::LoadTexture("assets/pentagon.png"));
+  m_spCircle    = std::make_shared<render::Texture>(render::LoadTexture("assets/circle.png"));
+  m_spPotion    = std::make_shared<render::Texture>(render::LoadTexture("assets/potion.png"));
 
   m_aoScenes[0] = new CGameScene();
   m_aoScenes[0]->Init("Game");
@@ -92,30 +93,27 @@ void CGameManager::Destroy()
     delete m_aoScenes[1];
   }
 
-  if (m_bWantClose)
-  {
-    CloseWindow();
-  }
+  render::Shutdown();
 }
 
 // ------------------------
 
 void CGameManager::Loop()
 {
-  m_bWantClose = IsKeyPressed(KEY_ESCAPE);
+  m_bWantClose = render::IsKeyPressed(render::Key::Escape) || render::WindowShouldClose();
   
   const bool bCanChangeScene = m_aoScenes[m_uCurrentScene]->CanBeChanged();
 
-  if (bCanChangeScene && IsKeyPressed(KEY_RIGHT))
+  if (bCanChangeScene && render::IsKeyPressed(render::Key::Right))
   {
     m_uCurrentScene = (m_uCurrentScene + 1) % (uint8)EScenes::COUNT;
   }
-  if (bCanChangeScene && IsKeyPressed(KEY_LEFT))
+  if (bCanChangeScene && render::IsKeyPressed(render::Key::Left))
   {
     m_uCurrentScene = std::abs((int32)(m_uCurrentScene + (uint8)EScenes::COUNT) - 1) % (uint8)EScenes::COUNT;
   }
 
-  m_aoScenes[m_uCurrentScene]->Update(GetFrameTime());
+  m_aoScenes[m_uCurrentScene]->Update(render::GetFrameTime());
 
   Draw();
 }
@@ -124,34 +122,14 @@ void CGameManager::Loop()
 
 void CGameManager::Draw()
 {
-  BeginTextureMode(m_oRenderTarget);
-  ClearBackground(BLACK);
-  // ----
+  render::BeginDrawing(render::Black);
   m_aoScenes[m_uCurrentScene]->Draw();
-  // ----
-  EndTextureMode();
-
-  // --------------
-
-  BeginDrawing();
-  ClearBackground(BLACK);
-
-  // Flip texture on Y axis (raylib draws render textures inverted by default)
-  Rectangle oSourceRect = { 0.0f, 0.0f, (float)m_oRenderTarget.texture.width, -(float)m_oRenderTarget.texture.height };
-
-  // DestRect size will be the total size of the current physical window
-  Rectangle oDestRect = { 0.0f, 0.0f, (float)GetScreenWidth(), (float)GetScreenHeight() };
-
-  // Draw virtual canvas stretching perfectly in the big window
-  DrawTexturePro(m_oRenderTarget.texture, oSourceRect, oDestRect, Vector2{ 0.0f, 0.0f }, 0.0f, WHITE);
-
-  // --------------
-  EndDrawing();
+  render::EndDrawing();
 }
 
 // ------------------------
 
-std::shared_ptr<Texture2D> CGameManager::GetTextureByElement(uint8 _uType)
+std::shared_ptr<render::Texture> CGameManager::GetTextureByElement(uint8 _uType)
 {
   switch (_uType)
   {
@@ -194,7 +172,7 @@ std::shared_ptr<Texture2D> CGameManager::GetTextureByElement(uint8 _uType)
 
 // ------------------------
 
-Color CGameManager::GetColorByElement(uint8 _uType)
+render::Color CGameManager::GetColorByElement(uint8 _uType)
 {
   switch (_uType)
   {
@@ -203,28 +181,28 @@ Color CGameManager::GetColorByElement(uint8 _uType)
     case 3:
     case 4:
     {
-      return RED;
+      return { 230, 41, 55, 255 };
     }
     case 5:
     case 6:
     case 7:
     case 8:
     {
-      return GREEN;
+      return { 0, 228, 48, 255 };
     }
     case 9:
     case 10:
     case 11:
     case 12:
     {
-      return BLUE;
+      return { 0, 121, 241, 255 };
     }
     case 13:
     case 14:
     case 15:
     case 16:
     {
-      return YELLOW;
+      return { 253, 249, 0, 255 };
     }
     default:
     {
@@ -232,22 +210,22 @@ Color CGameManager::GetColorByElement(uint8 _uType)
     }
   }
 
-  return PURPLE;
+  return { 200, 122, 255, 255 };
 }
 
 // ------------------------
 
-Color CGameManager::GetPotionColor(uint8 _uType)
+render::Color CGameManager::GetPotionColor(uint8 _uType)
 {
   switch (_uType)
   {
     case 0:
     {
-      return LIGHTGRAY;
+      return { 200, 200, 200, 255 };
     }
     case 1:
     {
-      return GOLD;
+      return { 255, 203, 0, 255 };
     }
     default:
     {
@@ -255,7 +233,7 @@ Color CGameManager::GetPotionColor(uint8 _uType)
     }
   }
 
-  return PURPLE;
+  return { 200, 122, 255, 255 };
 }
 
 // ------------------------

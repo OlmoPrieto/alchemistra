@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "game/game_manager.h"
+#include "render/RenderAPI.h"
 
 namespace
 {
@@ -27,31 +28,31 @@ namespace
     }
   }
 
-  Rectangle ToRectangle(const CVector2D& _v2Position, const CVector2D& _v2Size)
+  render::Rect ToRectangle(const CVector2D& _v2Position, const CVector2D& _v2Size)
   {
     return { _v2Position.x, _v2Position.y, _v2Size.x, _v2Size.y };
   }
 
-  EUIElementState GetElementState(const Rectangle& _oBounds, bool _bEnabled)
+  EUIElementState GetElementState(const render::Rect& _oBounds, bool _bEnabled)
   {
     if (!_bEnabled)
       return EUIElementState::DISABLED;
 
-    Vector2 v2MousePos = GetMousePosition();
+    render::Vec2 v2MousePos = render::GetMousePosition();
     v2MousePos.x /= CGameManager::sm_uRenderFactor;
     v2MousePos.y /= CGameManager::sm_uRenderFactor;
-    if (!CheckCollisionPointRec(v2MousePos, _oBounds))
+    if (!render::CheckCollisionPointRec(v2MousePos, _oBounds))
       return EUIElementState::NORMAL;
 
-    return IsMouseButtonDown(MOUSE_BUTTON_LEFT) ? EUIElementState::PRESSED : EUIElementState::HOVERED;
+    return render::IsMouseButtonDown(render::MouseButton::Left) ? EUIElementState::PRESSED : EUIElementState::HOVERED;
   }
 
-  void DrawFrame(const Rectangle& _oBounds, const SUIStateColors& _oColors, float _fBorderWidth, float _fCornerRadius)
+  void DrawFrame(const render::Rect& _oBounds, const SUIStateColors& _oColors, float _fBorderWidth, float _fCornerRadius)
   {
     const float fRadius = Clamp(_fCornerRadius, 0.0f, 1.0f);
-    DrawRectangleRounded(_oBounds, fRadius, 8, _oColors.m_cFill);
+    render::DrawRectangleRounded(_oBounds, fRadius, 8, _oColors.m_cFill);
     if (_fBorderWidth > 0.0f)
-      DrawRectangleRoundedLinesEx(_oBounds, fRadius, 8, _fBorderWidth, _oColors.m_cBorder);
+      render::DrawRectangleRoundedLinesEx(_oBounds, fRadius, 8, _fBorderWidth, _oColors.m_cBorder);
   }
 
   bool IsUtf8ContinuationByte(char _cCharacter)
@@ -107,7 +108,7 @@ namespace
 
   float GetTextWidthUntil(const std::string& _sText, size_t _iPosition, int32 _iFontSize)
   {
-    return (float)MeasureText(_sText.substr(0, _iPosition).c_str(), _iFontSize);
+    return (float)render::MeasureText(_sText.substr(0, _iPosition).c_str(), _iFontSize);
   }
 
   size_t GetCursorPositionAtX(const std::string& _sText, float _fX, int32 _iFontSize)
@@ -148,7 +149,7 @@ CVector2D CButton::CalculateSize(const char* _pText)
 CVector2D CButton::CalculateSize(const char* _pText, const SUIButtonConfig& _oConfig)
 {
   const char* pText = _pText ? _pText : "";
-  const float fTextWidth = (float)MeasureText(pText, _oConfig.m_iFontSize);
+  const float fTextWidth = (float)render::MeasureText(pText, _oConfig.m_iFontSize);
   const float fTextHeight = (float)_oConfig.m_iFontSize;
   const float fWidth = fTextWidth + _oConfig.m_v2TextPadding.x * 2.0f;
   const float fHeight = fTextHeight + _oConfig.m_v2TextPadding.y * 2.0f;
@@ -171,30 +172,30 @@ void CButton::Draw(const char* _pText, const CVector2D& _v2Position, const SUIBu
 {
   const char* pText = _pText ? _pText : "";
   const CVector2D v2Size = CalculateSize(pText, _oConfig);
-  const Rectangle oBounds = ToRectangle(_v2Position, v2Size);
+  const render::Rect oBounds = ToRectangle(_v2Position, v2Size);
   m_eState = GetElementState(oBounds, _oConfig.m_bEnabled);
-  Vector2 v2MousePos = GetMousePosition();
+  render::Vec2 v2MousePos = render::GetMousePosition();
   v2MousePos.x /= CGameManager::sm_uRenderFactor;
   v2MousePos.y /= CGameManager::sm_uRenderFactor;
-  m_bPressed = _oConfig.m_bEnabled && CheckCollisionPointRec(v2MousePos, oBounds) &&
-    IsMouseButtonReleased(MOUSE_BUTTON_LEFT);
+  m_bPressed = _oConfig.m_bEnabled && render::CheckCollisionPointRec(v2MousePos, oBounds) &&
+    render::IsMouseButtonReleased(render::MouseButton::Left);
 
   const SUIStateColors& oColors = GetStateColors(_oConfig.m_oNormal, _oConfig.m_oHovered,
     _oConfig.m_oPressed, _oConfig.m_oDisabled, m_eState);
   DrawFrame(oBounds, oColors, _oConfig.m_fBorderWidth, _oConfig.m_fCornerRadius);
 
-  const Font oFont = GetFontDefault();
+  const render::Font oFont = render::GetFontDefault();
   const float fFontSize = (float)_oConfig.m_iFontSize;
   const float fSpacing = fFontSize / 10.0f;
-  const Vector2 v2TextSize = MeasureTextEx(oFont, pText, fFontSize, fSpacing);
+  const render::Vec2 v2TextSize = render::MeasureTextEx(oFont, pText, fFontSize, fSpacing);
   const int32 iTextX = (int32)std::round(oBounds.x + (oBounds.width - v2TextSize.x) * 0.5f);
   const int32 iTextY = (int32)std::round(oBounds.y + (oBounds.height - v2TextSize.y) * 0.5f);
-  const Vector2 v2TextPosition =
+  const render::Vec2 v2TextPosition =
   {
     (float)iTextX,
     (float)iTextY
   };
-  DrawTextEx(oFont, pText, v2TextPosition, fFontSize, fSpacing, oColors.m_cText);
+  render::DrawTextEx(oFont, pText, v2TextPosition, fFontSize, fSpacing, oColors.m_cText);
 }
 
 // ------------------------------------------------------------------------------------------
@@ -224,20 +225,20 @@ void CCheckbox::Draw(const char* _pText, bool* _pbValue, const CVector2D& _v2Pos
   bool _bOnlyBox)
 {
   const char* pText = _pText ? _pText : "";
-  const int32 iTextWidth = MeasureText(pText, _oConfig.m_iFontSize);
+  const int32 iTextWidth = render::MeasureText(pText, _oConfig.m_iFontSize);
   const float fTextHeight = (float)_oConfig.m_iFontSize;
   const CVector2D v2ControlSize(_oConfig.m_v2BoxSize.x + (pText[0] ? _oConfig.m_fTextSpacing + iTextWidth : 0.0f),
     _oConfig.m_v2BoxSize.y > fTextHeight ? _oConfig.m_v2BoxSize.y : fTextHeight);
-  const Rectangle oHitBounds = ToRectangle(_v2Position, v2ControlSize);
-  const Rectangle oBoxBounds = ToRectangle(_v2Position, _oConfig.m_v2BoxSize);
-  const Rectangle& oInteractionBounds = _bOnlyBox ? oBoxBounds : oHitBounds;
+  const render::Rect oHitBounds = ToRectangle(_v2Position, v2ControlSize);
+  const render::Rect oBoxBounds = ToRectangle(_v2Position, _oConfig.m_v2BoxSize);
+  const render::Rect& oInteractionBounds = _bOnlyBox ? oBoxBounds : oHitBounds;
   const bool bEnabled = _oConfig.m_bEnabled && _pbValue;
   m_eState = GetElementState(oInteractionBounds, bEnabled);
-  Vector2 v2MousePos = GetMousePosition();
+  render::Vec2 v2MousePos = render::GetMousePosition();
   v2MousePos.x /= CGameManager::sm_uRenderFactor;
   v2MousePos.y /= CGameManager::sm_uRenderFactor;
-  m_bChanged = bEnabled && CheckCollisionPointRec(v2MousePos, oInteractionBounds) &&
-    IsMouseButtonReleased(MOUSE_BUTTON_LEFT);
+  m_bChanged = bEnabled && render::CheckCollisionPointRec(v2MousePos, oInteractionBounds) &&
+    render::IsMouseButtonReleased(render::MouseButton::Left);
   if (m_bChanged)
     *_pbValue = !*_pbValue;
 
@@ -248,14 +249,14 @@ void CCheckbox::Draw(const char* _pText, bool* _pbValue, const CVector2D& _v2Pos
   if (_pbValue && *_pbValue)
   {
     const float fPadding = _oConfig.m_v2BoxSize.x * 0.22f;
-    const Vector2 av2Tick[3] =
+    const render::Vec2 av2Tick[3] =
     {
       { oBoxBounds.x + fPadding, oBoxBounds.y + oBoxBounds.height * 0.53f },
       { oBoxBounds.x + oBoxBounds.width * 0.43f, oBoxBounds.y + oBoxBounds.height - fPadding },
       { oBoxBounds.x + oBoxBounds.width - fPadding, oBoxBounds.y + fPadding }
     };
-    DrawLineEx(av2Tick[0], av2Tick[1], 3.0f, _oConfig.m_cMark);
-    DrawLineEx(av2Tick[1], av2Tick[2], 3.0f, _oConfig.m_cMark);
+    render::DrawLineEx(av2Tick[0], av2Tick[1], 3.0f, _oConfig.m_cMark);
+    render::DrawLineEx(av2Tick[1], av2Tick[2], 3.0f, _oConfig.m_cMark);
   }
 
   if (pText[0])
@@ -263,7 +264,7 @@ void CCheckbox::Draw(const char* _pText, bool* _pbValue, const CVector2D& _v2Pos
     const int32 iTextX = (int32)(_v2Position.x + _oConfig.m_v2BoxSize.x + _oConfig.m_fTextSpacing);
     const int32 iTextY = (int32)(_v2Position.y + (v2ControlSize.y - _oConfig.m_iFontSize) * 0.5f +
       _oConfig.m_fTextVerticalOffset);
-    DrawText(pText, iTextX, iTextY, _oConfig.m_iFontSize, oColors.m_cText);
+    render::DrawText(pText, iTextX, iTextY, _oConfig.m_iFontSize, oColors.m_cText);
   }
 }
 
@@ -291,14 +292,14 @@ const SUIInputTextConfig& CInputText::GetDefaultConfig()
 
 void CInputText::Draw(std::string* _pText, const CVector2D& _v2Position, const SUIInputTextConfig& _oConfig)
 {
-  const Rectangle oBounds = ToRectangle(_v2Position, _oConfig.m_v2Size);
+  const render::Rect oBounds = ToRectangle(_v2Position, _oConfig.m_v2Size);
   const bool bEnabled = _oConfig.m_bEnabled && _pText;
   m_eState = GetElementState(oBounds, bEnabled);
-  Vector2 v2MousePos = GetMousePosition();
+  render::Vec2 v2MousePos = render::GetMousePosition();
   v2MousePos.x /= CGameManager::sm_uRenderFactor;
   v2MousePos.y /= CGameManager::sm_uRenderFactor;
-  const bool bClicked = bEnabled && CheckCollisionPointRec(v2MousePos, oBounds) &&
-    IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+  const bool bClicked = bEnabled && render::CheckCollisionPointRec(v2MousePos, oBounds) &&
+    render::IsMouseButtonPressed(render::MouseButton::Left);
 
   if (bClicked)
   {
@@ -308,9 +309,9 @@ void CInputText::Draw(std::string* _pText, const CVector2D& _v2Position, const S
     const float fTextLeft = oBounds.x + _oConfig.m_v2TextPadding.x;
     s_iInputTextCursor = GetCursorPositionAtX(*_pText, v2MousePos.x - fTextLeft + s_fInputTextScroll,
       _oConfig.m_iFontSize);
-    s_dInputTextBlinkStart = GetTime();
+    s_dInputTextBlinkStart = render::GetTime();
   }
-  else if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && s_pFocusedInputText == _pText)
+  else if (render::IsMouseButtonPressed(render::MouseButton::Left) && s_pFocusedInputText == _pText)
   {
     s_pFocusedInputText = nullptr;
   }
@@ -321,35 +322,35 @@ void CInputText::Draw(std::string* _pText, const CVector2D& _v2Position, const S
     if (s_iInputTextCursor > _pText->size())
       s_iInputTextCursor = _pText->size();
 
-    if (IsKeyPressed(KEY_LEFT))
+    if (render::IsKeyPressed(render::Key::Left))
     {
       s_iInputTextCursor = GetPreviousCharacterPosition(*_pText, s_iInputTextCursor);
-      s_dInputTextBlinkStart = GetTime();
+      s_dInputTextBlinkStart = render::GetTime();
     }
-    if (IsKeyPressed(KEY_RIGHT))
+    if (render::IsKeyPressed(render::Key::Right))
     {
       s_iInputTextCursor = GetNextCharacterPosition(*_pText, s_iInputTextCursor);
-      s_dInputTextBlinkStart = GetTime();
+      s_dInputTextBlinkStart = render::GetTime();
     }
-    if (IsKeyPressed(KEY_BACKSPACE) && s_iInputTextCursor > 0)
+    if (render::IsKeyPressed(render::Key::Backspace) && s_iInputTextCursor > 0)
     {
       const size_t iPreviousPosition = GetPreviousCharacterPosition(*_pText, s_iInputTextCursor);
       _pText->erase(iPreviousPosition, s_iInputTextCursor - iPreviousPosition);
       s_iInputTextCursor = iPreviousPosition;
       m_bChanged = true;
-      s_dInputTextBlinkStart = GetTime();
+      s_dInputTextBlinkStart = render::GetTime();
     }
-    if (IsKeyPressed(KEY_DELETE) && s_iInputTextCursor < _pText->size())
+    if (render::IsKeyPressed(render::Key::Delete) && s_iInputTextCursor < _pText->size())
     {
       _pText->erase(s_iInputTextCursor, GetNextCharacterPosition(*_pText, s_iInputTextCursor) - s_iInputTextCursor);
       m_bChanged = true;
-      s_dInputTextBlinkStart = GetTime();
+      s_dInputTextBlinkStart = render::GetTime();
     }
 
-    const bool bControlDown = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
-    if (bControlDown && IsKeyPressed(KEY_V))
+    const bool bControlDown = render::IsKeyDown(render::Key::LeftControl) || render::IsKeyDown(render::Key::RightControl);
+    if (bControlDown && render::IsKeyPressed(render::Key::V))
     {
-      const char* pClipboardText = GetClipboardText();
+      const char* pClipboardText = render::GetClipboardText();
       if (pClipboardText)
       {
         std::string sClipboardText(pClipboardText);
@@ -360,13 +361,13 @@ void CInputText::Draw(std::string* _pText, const CVector2D& _v2Position, const S
           _pText->insert(s_iInputTextCursor, sClipboardText);
           s_iInputTextCursor += sClipboardText.size();
           m_bChanged = true;
-          s_dInputTextBlinkStart = GetTime();
+          s_dInputTextBlinkStart = render::GetTime();
         }
       }
     }
     else if (!bControlDown)
     {
-      int32 iCodepoint = GetCharPressed();
+      int32 iCodepoint = render::GetCharPressed();
       while (iCodepoint > 0)
       {
         if (iCodepoint >= 32 && iCodepoint != 127)
@@ -374,9 +375,9 @@ void CInputText::Draw(std::string* _pText, const CVector2D& _v2Position, const S
           AppendCodepoint(_pText, s_iInputTextCursor, iCodepoint);
           s_iInputTextCursor = GetNextCharacterPosition(*_pText, s_iInputTextCursor);
           m_bChanged = true;
-          s_dInputTextBlinkStart = GetTime();
+          s_dInputTextBlinkStart = render::GetTime();
         }
-        iCodepoint = GetCharPressed();
+        iCodepoint = render::GetCharPressed();
       }
     }
   }
@@ -387,7 +388,7 @@ void CInputText::Draw(std::string* _pText, const CVector2D& _v2Position, const S
 
   const float fTextLeft = oBounds.x + _oConfig.m_v2TextPadding.x;
   const float fVisibleWidth = oBounds.width - _oConfig.m_v2TextPadding.x * 2.0f;
-  const float fTextWidth = (float)MeasureText(_pText ? _pText->c_str() : "", _oConfig.m_iFontSize);
+  const float fTextWidth = (float)render::MeasureText(_pText ? _pText->c_str() : "", _oConfig.m_iFontSize);
   if (m_bHasFocus && fVisibleWidth > 0.0f)
   {
     const float fCursorOffset = GetTextWidthUntil(*_pText, s_iInputTextCursor, _oConfig.m_iFontSize);
@@ -410,17 +411,17 @@ void CInputText::Draw(std::string* _pText, const CVector2D& _v2Position, const S
   const int32 iScissorHeight = (int32)(oBounds.height - _oConfig.m_v2TextPadding.y * 2.0f);
   if (iScissorWidth > 0 && iScissorHeight > 0)
   {
-    BeginScissorMode(iScissorX, iScissorY, iScissorWidth, iScissorHeight);
+    render::BeginScissorMode(iScissorX, iScissorY, iScissorWidth, iScissorHeight);
     const int32 iTextY = (int32)(oBounds.y + (oBounds.height - _oConfig.m_iFontSize) * 0.5f);
-    DrawText(_pText ? _pText->c_str() : "", (int32)(fTextLeft - s_fInputTextScroll), iTextY,
+    render::DrawText(_pText ? _pText->c_str() : "", (int32)(fTextLeft - s_fInputTextScroll), iTextY,
       _oConfig.m_iFontSize, oColors.m_cText);
 
-    if (m_bHasFocus && std::fmod(GetTime() - s_dInputTextBlinkStart, 1.0) < 0.5)
+    if (m_bHasFocus && std::fmod(render::GetTime() - s_dInputTextBlinkStart, 1.0) < 0.5)
     {
       const float fCursorX = fTextLeft + GetTextWidthUntil(*_pText, s_iInputTextCursor, _oConfig.m_iFontSize) -
         s_fInputTextScroll;
       DrawRectangle((int32)fCursorX, iTextY, 2, _oConfig.m_iFontSize, oColors.m_cText);
     }
-    EndScissorMode();
+    render::EndScissorMode();
   }
 }

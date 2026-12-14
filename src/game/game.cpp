@@ -6,6 +6,7 @@
 #include <fstream>
 #include <filesystem>
 
+#include "render/RenderAPI.h"
 #include "ui/ui.h"
 #include "game/game_manager.h"
 
@@ -44,9 +45,9 @@ CGame::CGame()
 
 CGame::~CGame()
 {
-  if (m_spBackground && m_spBackground.use_count() == 0)
+  if (m_spBackground)
   {
-    UnloadTexture(*m_spBackground.get());
+    render::DestroyTexture(*m_spBackground);
   }
 
   SaveBackup();
@@ -57,9 +58,18 @@ CGame::~CGame()
 void CGame::Init()
 {
   //Image oWhiteImage = GenImageColor(CGameManager::sm_uWindowWidth - 64u, CGameManager::sm_uWindowHeight * 0.5f, Color{200, 200, 200, 255});
-  Image oWhiteImage = GenImageColor(CGame::sm_uBackgroundWidth, CGame::sm_uBackgroundHeight, Color{ 200, 200, 200, 255 });
-  m_spBackground = std::make_shared<Texture2D>(LoadTextureFromImage(oWhiteImage));
-  UnloadImage(oWhiteImage);
+  render::ImageData oWhiteImage;
+  oWhiteImage.width = CGame::sm_uBackgroundWidth;
+  oWhiteImage.height = CGame::sm_uBackgroundHeight;
+  oWhiteImage.rgba.resize((size_t)oWhiteImage.width * oWhiteImage.height * 4u);
+  for (size_t i = 0; i < oWhiteImage.rgba.size(); i += 4)
+  {
+    oWhiteImage.rgba[i] = 200;
+    oWhiteImage.rgba[i + 1] = 200;
+    oWhiteImage.rgba[i + 2] = 200;
+    oWhiteImage.rgba[i + 3] = 255;
+  }
+  m_spBackground = std::make_shared<render::Texture>(render::CreateTexture(oWhiteImage));
 
   //m_oPendingElements = { 1, 5};
   m_oPendingElements = GetRandomPendingElements();
@@ -69,13 +79,13 @@ void CGame::Init()
 
 void CGame::Update(float _fDt)
 {
-  if (IsKeyPressed(KEY_R))
+  if (render::IsKeyPressed(render::Key::R))
   {
     memset(m_auPlacedElements, 0, sizeof(uint8) * sm_uMaxHorizontalElements * sm_uMaxVerticalElements);
   }
 
   const CVector2D v2MousePos = CGameManager::GetInstance().GetMousePos();
-  if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) &&
+  if (render::IsMouseButtonPressed(render::MouseButton::Left) &&
     v2MousePos.x >= sm_uBackgroundXPos && v2MousePos.x <= sm_uBackgroundXPos + sm_uBackgroundWidth &&
     v2MousePos.y >= sm_uBackgroundYPos && v2MousePos.y <= sm_uBackgroundYPos + sm_uBackgroundHeight
     )
@@ -175,7 +185,7 @@ void CGame::Update(float _fDt)
     m_oPendingElements = GetRandomPendingElements();
   }
 
-  if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT))
+  if (render::IsMouseButtonPressed(render::MouseButton::Right))
   {
     // Rotate pending elements clockwise
     m_ePendingElementsState = (EPendingElementsState)(((uint8)m_ePendingElementsState + 1) & ((uint8)EPendingElementsState::COUNT - 1));
@@ -186,13 +196,15 @@ void CGame::Update(float _fDt)
 
 void CGame::Draw()
 {
-  assert(IsWindowReady());
+  assert(render::IsWindowReady());
 
   // Draw background
-  DrawTexture(*m_spBackground.get(), sm_uBackgroundXPos, sm_uBackgroundYPos, WHITE);
+  render::DrawTexture(*m_spBackground, { (float)sm_uBackgroundXPos, (float)sm_uBackgroundYPos, (float)m_spBackground->width, (float)m_spBackground->height });
 
   int32 iLineHeight = sm_uBackgroundYPos + (sm_uBackgroundHeight - sm_uElementPixelSize * sm_uMaxVerticalElements);
-  DrawLine(sm_uBackgroundXPos, iLineHeight, sm_uBackgroundXPos + sm_uBackgroundWidth, iLineHeight, Color{ 100, 100, 100, 255 });
+  render::DrawLine({ (float)sm_uBackgroundXPos, (float)iLineHeight },
+    { (float)(sm_uBackgroundXPos + sm_uBackgroundWidth), (float)iLineHeight }, 1.0f,
+    render::Color{ 100, 100, 100, 255 });
 
   // Draw placed elements
   for (uint32 i = 0; i < sm_uMaxVerticalElements; ++i)
@@ -201,25 +213,19 @@ void CGame::Draw()
     {
       if (m_auPlacedElements[i][j] != 0u)
       {
-        std::shared_ptr<Texture2D> spTargetTexture = CGameManager::GetInstance().GetTextureByElement(m_auPlacedElements[i][j]);
+        std::shared_ptr<render::Texture> spTargetTexture = CGameManager::GetInstance().GetTextureByElement(m_auPlacedElements[i][j]);
         const CVector2D v2ElementPos(sm_uBackgroundXPos + j * sm_uElementPixelSize, (sm_uBackgroundYPos + sm_uBackgroundHeight - sm_uElementPixelSize) - i * sm_uElementPixelSize);
-        DrawTexture(*spTargetTexture.get(), v2ElementPos.x, v2ElementPos.y, CGameManager::GetInstance().GetColorByElement(m_auPlacedElements[i][j]));
+        render::DrawTexture(*spTargetTexture, { v2ElementPos.x, v2ElementPos.y, (float)spTargetTexture->width, (float)spTargetTexture->height }, CGameManager::GetInstance().GetColorByElement(m_auPlacedElements[i][j]));
       }
     }
   }
 
   // Draw pending elements
   std::pair<CVector2D, CVector2D> oPendingElementsPos = GetPendingElementsPosition();
-  std::shared_ptr<Texture2D> spTargetTexture = CGameManager::GetInstance().GetTextureByElement(m_oPendingElements.first);
-  DrawTexture(*spTargetTexture.get(),
-    oPendingElementsPos.first.x,
-    oPendingElementsPos.first.y,
-    CGameManager::GetInstance().GetColorByElement(m_oPendingElements.first));
+  std::shared_ptr<render::Texture> spTargetTexture = CGameManager::GetInstance().GetTextureByElement(m_oPendingElements.first);
+  render::DrawTexture(*spTargetTexture, { oPendingElementsPos.first.x, oPendingElementsPos.first.y, (float)spTargetTexture->width, (float)spTargetTexture->height }, CGameManager::GetInstance().GetColorByElement(m_oPendingElements.first));
   spTargetTexture = CGameManager::GetInstance().GetTextureByElement(m_oPendingElements.second);
-  DrawTexture(*spTargetTexture.get(),
-    oPendingElementsPos.second.x,
-    oPendingElementsPos.second.y,
-    CGameManager::GetInstance().GetColorByElement(m_oPendingElements.second));
+  render::DrawTexture(*spTargetTexture, { oPendingElementsPos.second.x, oPendingElementsPos.second.y, (float)spTargetTexture->width, (float)spTargetTexture->height }, CGameManager::GetInstance().GetColorByElement(m_oPendingElements.second));
 
   // Potions
   const std::pair<CGameManager::EPotion, uint8>* pPotions = CGameManager::GetInstance().GetPotions();
@@ -238,13 +244,13 @@ void CGame::Draw()
   for (uint32 uColumn = 0; uColumn <= CGame::sm_uNumElementsPerTier; ++uColumn)
   {
     const float fX = fPotionsGridX + uColumn * fCellSize;
-    DrawRectangleRec({ fX - fGridLineThickness * 0.5f, fPotionsGridY, fGridLineThickness, fPotionsGridHeight }, WHITE);
+    render::DrawRectangleRec({ fX - fGridLineThickness * 0.5f, fPotionsGridY, fGridLineThickness, fPotionsGridHeight }, render::White);
   }
 
   for (uint32 uRow = 0; uRow <= 1; ++uRow)
   {
     const float fY = fPotionsGridY + uRow * fCellSize;
-    DrawRectangleRec({ fPotionsGridX, fY - fGridLineThickness * 0.5f, fPotionsGridWidth, fGridLineThickness }, WHITE);
+    render::DrawRectangleRec({ fPotionsGridX, fY - fGridLineThickness * 0.5f, fPotionsGridWidth, fGridLineThickness }, render::White);
   }
 
   char sBuffer[8] = { '\0' };
@@ -252,18 +258,15 @@ void CGame::Draw()
   {
     const float fPotionX = fPotionsGridX + i * fCellSize + fPadding + 1;
     const float fPotionY = fPotionsGridY + fPadding;
-    DrawTexture(*CGameManager::GetInstance().GetPotionTexture().get(),
-      fPotionX,
-      fPotionY,
-      CGameManager::GetInstance().GetPotionColor(i));
+    render::DrawTexture(*CGameManager::GetInstance().GetPotionTexture(), fPotionX, fPotionY, CGameManager::GetInstance().GetPotionColor(i));
 
     sprintf(sBuffer, "x%u", pPotions[i].second);
 
-    DrawText(sBuffer,
+    render::DrawText(sBuffer,
       fPotionsGridX + i * fCellSize + fPadding + CGame::sm_uElementPixelSize * 1.1f, // Little offset in each coordinate
       fPotionsGridY + fPadding + CGame::sm_uElementPixelSize * 1.2f, // Little offset in each coordinate
-      GetFontDefault().baseSize,
-      WHITE);
+      render::GetFontDefault().baseSize,
+      render::White);
   }
 
   // -------- UI -------- 
@@ -573,54 +576,54 @@ std::pair<CVector2D, CVector2D> CGame::GetPendingElementsPosition()
 
 void CGame::DrawCombinedElements()
 {
-  std::shared_ptr<Texture2D> spTriangle = CGameManager::GetInstance().GetTextureByElement(0);
-  std::shared_ptr<Texture2D> spSquare   = CGameManager::GetInstance().GetTextureByElement(1);
-  std::shared_ptr<Texture2D> spPentagon = CGameManager::GetInstance().GetTextureByElement(2);
-  std::shared_ptr<Texture2D> spCircle   = CGameManager::GetInstance().GetTextureByElement(3);
+  std::shared_ptr<render::Texture> spTriangle = CGameManager::GetInstance().GetTextureByElement(0);
+  std::shared_ptr<render::Texture> spSquare   = CGameManager::GetInstance().GetTextureByElement(1);
+  std::shared_ptr<render::Texture> spPentagon = CGameManager::GetInstance().GetTextureByElement(2);
+  std::shared_ptr<render::Texture> spCircle   = CGameManager::GetInstance().GetTextureByElement(3);
 
-  DrawTexture(*spTriangle.get(), sm_uBackgroundXPos, sm_uBackgroundYPos + sm_uBackgroundHeight, CGameManager::GetInstance().GetColorByElement(1));
-  DrawTexture(*spSquare  .get(), sm_uBackgroundXPos, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 1.25f, CGameManager::GetInstance().GetColorByElement(2));
-  DrawTexture(*spPentagon.get(), sm_uBackgroundXPos, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 2.50f, CGameManager::GetInstance().GetColorByElement(3));
-  DrawTexture(*spCircle  .get(), sm_uBackgroundXPos, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 3.75f, CGameManager::GetInstance().GetColorByElement(4));
+  render::DrawTexture(*spTriangle, sm_uBackgroundXPos, sm_uBackgroundYPos + sm_uBackgroundHeight, CGameManager::GetInstance().GetColorByElement(1));
+  render::DrawTexture(*spSquare  , sm_uBackgroundXPos, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 1.25f, CGameManager::GetInstance().GetColorByElement(2));
+  render::DrawTexture(*spPentagon, sm_uBackgroundXPos, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 2.50f, CGameManager::GetInstance().GetColorByElement(3));
+  render::DrawTexture(*spCircle  , sm_uBackgroundXPos, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 3.75f, CGameManager::GetInstance().GetColorByElement(4));
 
-  DrawTexture(*spTriangle.get(), sm_uBackgroundXPos + sm_uElementPixelSize * 3, sm_uBackgroundYPos + sm_uBackgroundHeight, CGameManager::GetInstance().GetColorByElement(5));
-  DrawTexture(*spSquare  .get(), sm_uBackgroundXPos + sm_uElementPixelSize * 3, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 1.25f, CGameManager::GetInstance().GetColorByElement(6));
-  DrawTexture(*spPentagon.get(), sm_uBackgroundXPos + sm_uElementPixelSize * 3, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 2.50f, CGameManager::GetInstance().GetColorByElement(7));
-  DrawTexture(*spCircle  .get(), sm_uBackgroundXPos + sm_uElementPixelSize * 3, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 3.75f, CGameManager::GetInstance().GetColorByElement(8));
+  render::DrawTexture(*spTriangle, sm_uBackgroundXPos + sm_uElementPixelSize * 3, sm_uBackgroundYPos + sm_uBackgroundHeight, CGameManager::GetInstance().GetColorByElement(5));
+  render::DrawTexture(*spSquare  , sm_uBackgroundXPos + sm_uElementPixelSize * 3, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 1.25f, CGameManager::GetInstance().GetColorByElement(6));
+  render::DrawTexture(*spPentagon, sm_uBackgroundXPos + sm_uElementPixelSize * 3, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 2.50f, CGameManager::GetInstance().GetColorByElement(7));
+  render::DrawTexture(*spCircle  , sm_uBackgroundXPos + sm_uElementPixelSize * 3, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 3.75f, CGameManager::GetInstance().GetColorByElement(8));
 
-  DrawTexture(*spTriangle.get(), sm_uBackgroundXPos + sm_uElementPixelSize * 6, sm_uBackgroundYPos + sm_uBackgroundHeight, CGameManager::GetInstance().GetColorByElement(9));
-  DrawTexture(*spSquare  .get(), sm_uBackgroundXPos + sm_uElementPixelSize * 6, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 1.25f, CGameManager::GetInstance().GetColorByElement(10));
-  DrawTexture(*spPentagon.get(), sm_uBackgroundXPos + sm_uElementPixelSize * 6, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 2.50f, CGameManager::GetInstance().GetColorByElement(11));
-  DrawTexture(*spCircle  .get(), sm_uBackgroundXPos + sm_uElementPixelSize * 6, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 3.75f, CGameManager::GetInstance().GetColorByElement(12));
+  render::DrawTexture(*spTriangle, sm_uBackgroundXPos + sm_uElementPixelSize * 6, sm_uBackgroundYPos + sm_uBackgroundHeight, CGameManager::GetInstance().GetColorByElement(9));
+  render::DrawTexture(*spSquare  , sm_uBackgroundXPos + sm_uElementPixelSize * 6, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 1.25f, CGameManager::GetInstance().GetColorByElement(10));
+  render::DrawTexture(*spPentagon, sm_uBackgroundXPos + sm_uElementPixelSize * 6, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 2.50f, CGameManager::GetInstance().GetColorByElement(11));
+  render::DrawTexture(*spCircle  , sm_uBackgroundXPos + sm_uElementPixelSize * 6, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 3.75f, CGameManager::GetInstance().GetColorByElement(12));
 
   char sScoreBuffer[8] = { '\0' };
 
   sprintf(sScoreBuffer, "x %u", m_auCombinations[0]);
-  DrawText(sScoreBuffer, sm_uBackgroundXPos + sm_uElementPixelSize * 1.1f, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 0.3f, GetFontDefault().baseSize * 2, WHITE);
+  render::DrawText(sScoreBuffer, sm_uBackgroundXPos + sm_uElementPixelSize * 1.1f, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 0.3f, render::GetFontDefault().baseSize * 2, render::White);
   sprintf(sScoreBuffer, "x %u", m_auCombinations[1]);
-  DrawText(sScoreBuffer, sm_uBackgroundXPos + sm_uElementPixelSize * 1.1f, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 1.55f, GetFontDefault().baseSize * 2, WHITE);
+  render::DrawText(sScoreBuffer, sm_uBackgroundXPos + sm_uElementPixelSize * 1.1f, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 1.55f, render::GetFontDefault().baseSize * 2, render::White);
   sprintf(sScoreBuffer, "x %u", m_auCombinations[2]);
-  DrawText(sScoreBuffer, sm_uBackgroundXPos + sm_uElementPixelSize * 1.1f, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 2.80f, GetFontDefault().baseSize * 2, WHITE);
+  render::DrawText(sScoreBuffer, sm_uBackgroundXPos + sm_uElementPixelSize * 1.1f, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 2.80f, render::GetFontDefault().baseSize * 2, render::White);
   sprintf(sScoreBuffer, "x %u", m_auCombinations[3]);
-  DrawText(sScoreBuffer, sm_uBackgroundXPos + sm_uElementPixelSize * 1.1f, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 4.05f, GetFontDefault().baseSize * 2, WHITE);
+  render::DrawText(sScoreBuffer, sm_uBackgroundXPos + sm_uElementPixelSize * 1.1f, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 4.05f, render::GetFontDefault().baseSize * 2, render::White);
 
   sprintf(sScoreBuffer, "x %u", m_auCombinations[4]);
-  DrawText(sScoreBuffer, sm_uBackgroundXPos + sm_uElementPixelSize * 4.1f, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 0.3f, GetFontDefault().baseSize * 2, WHITE);
+  render::DrawText(sScoreBuffer, sm_uBackgroundXPos + sm_uElementPixelSize * 4.1f, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 0.3f, render::GetFontDefault().baseSize * 2, render::White);
   sprintf(sScoreBuffer, "x %u", m_auCombinations[5]);
-  DrawText(sScoreBuffer, sm_uBackgroundXPos + sm_uElementPixelSize * 4.1f, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 1.55f, GetFontDefault().baseSize * 2, WHITE);
+  render::DrawText(sScoreBuffer, sm_uBackgroundXPos + sm_uElementPixelSize * 4.1f, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 1.55f, render::GetFontDefault().baseSize * 2, render::White);
   sprintf(sScoreBuffer, "x %u", m_auCombinations[6]);
-  DrawText(sScoreBuffer, sm_uBackgroundXPos + sm_uElementPixelSize * 4.1f, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 2.80f, GetFontDefault().baseSize * 2, WHITE);
+  render::DrawText(sScoreBuffer, sm_uBackgroundXPos + sm_uElementPixelSize * 4.1f, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 2.80f, render::GetFontDefault().baseSize * 2, render::White);
   sprintf(sScoreBuffer, "x %u", m_auCombinations[7]);
-  DrawText(sScoreBuffer, sm_uBackgroundXPos + sm_uElementPixelSize * 4.1f, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 4.05f, GetFontDefault().baseSize * 2, WHITE);
+  render::DrawText(sScoreBuffer, sm_uBackgroundXPos + sm_uElementPixelSize * 4.1f, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 4.05f, render::GetFontDefault().baseSize * 2, render::White);
 
   sprintf(sScoreBuffer, "x %u", m_auCombinations[8]);
-  DrawText(sScoreBuffer, sm_uBackgroundXPos + sm_uElementPixelSize * 7.1f, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 0.3f, GetFontDefault().baseSize * 2, WHITE);
+  render::DrawText(sScoreBuffer, sm_uBackgroundXPos + sm_uElementPixelSize * 7.1f, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 0.3f, render::GetFontDefault().baseSize * 2, render::White);
   sprintf(sScoreBuffer, "x %u", m_auCombinations[9]);
-  DrawText(sScoreBuffer, sm_uBackgroundXPos + sm_uElementPixelSize * 7.1f, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 1.55f, GetFontDefault().baseSize * 2, WHITE);
+  render::DrawText(sScoreBuffer, sm_uBackgroundXPos + sm_uElementPixelSize * 7.1f, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 1.55f, render::GetFontDefault().baseSize * 2, render::White);
   sprintf(sScoreBuffer, "x %u", m_auCombinations[10]);
-  DrawText(sScoreBuffer, sm_uBackgroundXPos + sm_uElementPixelSize * 7.1f, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 2.80f, GetFontDefault().baseSize * 2, WHITE);
+  render::DrawText(sScoreBuffer, sm_uBackgroundXPos + sm_uElementPixelSize * 7.1f, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 2.80f, render::GetFontDefault().baseSize * 2, render::White);
   sprintf(sScoreBuffer, "x %u", m_auCombinations[11]);
-  DrawText(sScoreBuffer, sm_uBackgroundXPos + sm_uElementPixelSize * 7.1f, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 4.05f, GetFontDefault().baseSize * 2, WHITE);
+  render::DrawText(sScoreBuffer, sm_uBackgroundXPos + sm_uElementPixelSize * 7.1f, sm_uBackgroundYPos + sm_uBackgroundHeight + sm_uElementPixelSize * 4.05f, render::GetFontDefault().baseSize * 2, render::White);
 }
 
 // ------------------------

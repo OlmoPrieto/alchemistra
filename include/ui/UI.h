@@ -2,7 +2,7 @@
 
 #include "base/maths.h"
 #include "base/types.h"
-#include "raylib/raylib.h"
+#include "render/Types.h"
 
 #include <string>
 
@@ -20,15 +20,15 @@ enum class EUIElementState : uint8
 
 struct SUIStateColors
 {
-  Color m_cFill = { 54, 62, 78, 255 };
-  Color m_cBorder = { 145, 158, 181, 255 };
-  Color m_cText = WHITE;
+  render::Color m_cFill = { 54, 62, 78, 255 };
+  render::Color m_cBorder = { 145, 158, 181, 255 };
+  render::Color m_cText = render::White;
 };
 
 struct SUIButtonConfig
 {
   SUIStateColors m_oNormal;
-  SUIStateColors m_oHovered = { { 72, 83, 104, 255 }, { 188, 205, 232, 255 }, WHITE };
+  SUIStateColors m_oHovered = { { 72, 83, 104, 255 }, { 188, 205, 232, 255 }, render::White };
   SUIStateColors m_oPressed = { { 35, 42, 55, 255 }, { 108, 120, 143, 255 }, { 220, 220, 220, 255 } };
   SUIStateColors m_oDisabled = { { 42, 45, 52, 255 }, { 74, 78, 88, 255 }, { 130, 133, 141, 255 } };
   // m_v2Size is the minimum size. The button grows if the text requires it.
@@ -42,11 +42,11 @@ struct SUIButtonConfig
 
 struct SUICheckboxConfig
 {
-  SUIStateColors m_oNormal = { { 34, 39, 49, 255 }, { 145, 158, 181, 255 }, WHITE };
-  SUIStateColors m_oHovered = { { 48, 57, 72, 255 }, { 188, 205, 232, 255 }, WHITE };
+  SUIStateColors m_oNormal = { { 34, 39, 49, 255 }, { 145, 158, 181, 255 }, render::White };
+  SUIStateColors m_oHovered = { { 48, 57, 72, 255 }, { 188, 205, 232, 255 }, render::White };
   SUIStateColors m_oPressed = { { 26, 31, 39, 255 }, { 108, 120, 143, 255 }, { 220, 220, 220, 255 } };
   SUIStateColors m_oDisabled = { { 42, 45, 52, 255 }, { 74, 78, 88, 255 }, { 130, 133, 141, 255 } };
-  Color m_cMark = { 75, 179, 105, 255 };
+  render::Color m_cMark = { 75, 179, 105, 255 };
   CVector2D m_v2BoxSize = CVector2D(22.0f, 22.0f);
   float m_fTextSpacing = 8.0f;
   float m_fBorderWidth = 2.0f;
@@ -58,8 +58,8 @@ struct SUICheckboxConfig
 
 struct SUIInputTextConfig
 {
-  SUIStateColors m_oNormal = { { 34, 39, 49, 255 }, { 145, 158, 181, 255 }, WHITE };
-  SUIStateColors m_oHovered = { { 48, 57, 72, 255 }, { 188, 205, 232, 255 }, WHITE };
+  SUIStateColors m_oNormal = { { 34, 39, 49, 255 }, { 145, 158, 181, 255 }, render::White };
+  SUIStateColors m_oHovered = { { 48, 57, 72, 255 }, { 188, 205, 232, 255 }, render::White };
   SUIStateColors m_oPressed = { { 26, 31, 39, 255 }, { 108, 120, 143, 255 }, { 220, 220, 220, 255 } };
   SUIStateColors m_oDisabled = { { 42, 45, 52, 255 }, { 74, 78, 88, 255 }, { 130, 133, 141, 255 } };
   CVector2D m_v2Size = CVector2D(240.0f, 36.0f);
