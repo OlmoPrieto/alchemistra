@@ -5,7 +5,6 @@
 #include "game/game_manager.h"
 #include "game/game.h"
 #include "ui/ui.h"
-#include "render/RenderAPI.h"
 
 // ------------------------
 
@@ -48,7 +47,7 @@ void CPotionsScene::Init(const std::string& _sName)
 void CPotionsScene::Update(float _fDt)
 {
   const CVector2D v2MousePos = CGameManager::GetInstance().GetMousePos();
-  const bool bIsLeftMouseButtonDown = render::IsMouseButtonDown(render::MouseButton::Left);
+  const bool bIsLeftMouseButtonDown = IsMouseButtonDown(MOUSE_BUTTON_LEFT);
 
   if (m_bIsDragging && bIsLeftMouseButtonDown == false)
   {
@@ -139,20 +138,20 @@ void CPotionsScene::Draw()
 {
   const CVector2D v2MousePos = CGameManager::GetInstance().GetMousePos();
 
-  render::DrawText("POTIONS", CGameManager::sm_uWindowWidth * 0.5f - (render::GetFontDefault().baseSize * strlen("POTIONS")) * 0.65f,
-    CGameManager::sm_uWindowHeight * 0.1f, render::GetFontDefault().baseSize * 2, render::White);
+  DrawText("POTIONS", CGameManager::sm_uWindowWidth * 0.5f - (GetFontDefault().baseSize * strlen("POTIONS")) * 0.65f,
+    CGameManager::sm_uWindowHeight * 0.1f, GetFontDefault().baseSize * 2, WHITE);
 
   constexpr float fGridLineThickness = 1.0f;
   for (uint32 uColumn = 0; uColumn <= CGame::sm_uNumElementsPerTier; ++uColumn)
   {
     const float fX = m_fGridX + uColumn * m_fCellSize;
-    render::DrawRectangleRec({ fX - fGridLineThickness * 0.5f, m_fGridY, fGridLineThickness, m_fGridHeight }, render::White);
+    DrawRectangleRec({ fX - fGridLineThickness * 0.5f, m_fGridY, fGridLineThickness, m_fGridHeight }, WHITE);
   }
 
   for (uint32 uRow = 0; uRow <= CGame::sm_uNumGroupsElements; ++uRow)
   {
     const float fY = m_fGridY + uRow * m_fCellSize;
-    render::DrawRectangleRec({ m_fGridX, fY - fGridLineThickness * 0.5f, m_fGridWidth, fGridLineThickness }, render::White);
+    DrawRectangleRec({ m_fGridX, fY - fGridLineThickness * 0.5f, m_fGridWidth, fGridLineThickness }, WHITE);
   }
 
   const uint32* pInventory = CGameManager::GetInstance().GetInventory();
@@ -164,31 +163,37 @@ void CPotionsScene::Draw()
       // Inventory
       const float fElementX = m_fGridX + j * m_fCellSize + m_fPadding + 1;
       const float fElementY = m_fGridY + i * m_fCellSize + m_fPadding;
-      render::DrawTexture(*CGameManager::GetInstance().GetTextureByElement(j + i * CGame::sm_uNumElementsPerTier + 1), fElementX, fElementY, CGameManager::GetInstance().GetColorByElement(j + i * CGame::sm_uNumElementsPerTier + 1));
+      DrawTexture(*CGameManager::GetInstance().GetTextureByElement(j + i * CGame::sm_uNumElementsPerTier + 1).get(),
+        fElementX,
+        fElementY,
+        CGameManager::GetInstance().GetColorByElement(j + i * CGame::sm_uNumElementsPerTier + 1));
 
       char sBuffer[8] = { '\0' };
       sprintf(sBuffer, "x%u", pInventory[j + i * CGame::sm_uNumElementsPerTier]);
 
-      render::DrawText(sBuffer,
+      DrawText(sBuffer,
         m_fGridX + j * m_fCellSize + m_fPadding + CGame::sm_uElementPixelSize * 1.1f, // Little offset in each coordinate
         m_fGridY + i * m_fCellSize + m_fPadding + CGame::sm_uElementPixelSize * 1.2f, // Little offset in each coordinate
-        render::GetFontDefault().baseSize,
-        render::White);
+        GetFontDefault().baseSize,
+        WHITE);
 
       // Potions
       if (j + i * CGame::sm_uNumElementsPerTier < (uint8)CGameManager::EPotion::COUNT)
       {
         const float fPotionX = m_fPotionsGridX + j * m_fCellSize + m_fPadding + 1;
         const float fPotionY = m_fPotionsGridY + i * m_fCellSize + m_fPadding;
-        render::DrawTexture(*CGameManager::GetInstance().GetPotionTexture(), fPotionX, fPotionY, CGameManager::GetInstance().GetPotionColor(j + i * CGame::sm_uNumElementsPerTier));
+        DrawTexture(*CGameManager::GetInstance().GetPotionTexture().get(),
+          fPotionX,
+          fPotionY,
+          CGameManager::GetInstance().GetPotionColor(j + i * CGame::sm_uNumElementsPerTier));
 
         sprintf(sBuffer, "x%u", pPotions[j + i * CGame::sm_uNumElementsPerTier].second);
 
-        render::DrawText(sBuffer,
+        DrawText(sBuffer,
           m_fPotionsGridX + j * m_fCellSize + m_fPadding + CGame::sm_uElementPixelSize * 1.1f, // Little offset in each coordinate
           m_fPotionsGridY + i * m_fCellSize + m_fPadding + CGame::sm_uElementPixelSize * 1.2f, // Little offset in each coordinate
-          render::GetFontDefault().baseSize,
-          render::White);
+          GetFontDefault().baseSize,
+          WHITE);
       }
     }
   }
@@ -196,14 +201,17 @@ void CPotionsScene::Draw()
   if (m_bIsDragging)
   {
     uint8 uIngredient = m_uDraggedIngredient != 0u ? m_uDraggedIngredient : (m_uDraggedIngredientCauldron != 0u ? m_uDraggedIngredientCauldron : 0u);
-    render::DrawTexture(*CGameManager::GetInstance().GetTextureByElement(uIngredient), v2MousePos.x - CGame::sm_uElementPixelSize * 0.5f, v2MousePos.y - CGame::sm_uElementPixelSize * 0.5f, CGameManager::GetInstance().GetColorByElement(uIngredient));
+    DrawTexture(*CGameManager::GetInstance().GetTextureByElement(uIngredient).get(),
+      v2MousePos.x - CGame::sm_uElementPixelSize * 0.5f,
+      v2MousePos.y - CGame::sm_uElementPixelSize * 0.5f,
+      CGameManager::GetInstance().GetColorByElement(uIngredient));
   }
 
   // Cauldron
-  render::DrawLine(m_oCauldronRect.x,                         m_oCauldronRect.y,                          m_oCauldronRect.x + m_oCauldronRect.width,  m_oCauldronRect.y,                          render::SkyBlue);
-  render::DrawLine(m_oCauldronRect.x,                         m_oCauldronRect.y + m_oCauldronRect.height, m_oCauldronRect.x + m_oCauldronRect.width,  m_oCauldronRect.y + m_oCauldronRect.height, render::SkyBlue);
-  render::DrawLine(m_oCauldronRect.x,                         m_oCauldronRect.y,                          m_oCauldronRect.x,                          m_oCauldronRect.y + m_oCauldronRect.height, render::SkyBlue);
-  render::DrawLine(m_oCauldronRect.x + m_oCauldronRect.width, m_oCauldronRect.y,                          m_oCauldronRect.x + m_oCauldronRect.width,  m_oCauldronRect.y + m_oCauldronRect.height, render::SkyBlue);
+  DrawLine(m_oCauldronRect.x,                         m_oCauldronRect.y,                          m_oCauldronRect.x + m_oCauldronRect.width,  m_oCauldronRect.y,                          SKYBLUE);
+  DrawLine(m_oCauldronRect.x,                         m_oCauldronRect.y + m_oCauldronRect.height, m_oCauldronRect.x + m_oCauldronRect.width,  m_oCauldronRect.y + m_oCauldronRect.height, SKYBLUE);
+  DrawLine(m_oCauldronRect.x,                         m_oCauldronRect.y,                          m_oCauldronRect.x,                          m_oCauldronRect.y + m_oCauldronRect.height, SKYBLUE);
+  DrawLine(m_oCauldronRect.x + m_oCauldronRect.width, m_oCauldronRect.y,                          m_oCauldronRect.x + m_oCauldronRect.width,  m_oCauldronRect.y + m_oCauldronRect.height, SKYBLUE);
 
   const uint32 uNumElementsHorizontal  = m_oCauldronRect.width   / CGame::sm_uElementPixelSize;
   const uint32 uNumElementsVertical    = m_oCauldronRect.height  / CGame::sm_uElementPixelSize;
@@ -216,7 +224,10 @@ void CPotionsScene::Draw()
       const uint32 uIndex = i * uNumElementsHorizontal + j;
       if (m_auIngredients[uIndex] != 0)
       {
-        render::DrawTexture(*CGameManager::GetInstance().GetTextureByElement(m_auIngredients[uIndex]), m_oCauldronRect.x + j * CGame::sm_uElementPixelSize, m_oCauldronRect.y + i * CGame::sm_uElementPixelSize, CGameManager::GetInstance().GetColorByElement(m_auIngredients[uIndex]));
+        DrawTexture(*CGameManager::GetInstance().GetTextureByElement(m_auIngredients[uIndex]).get(),
+          m_oCauldronRect.x + j * CGame::sm_uElementPixelSize,
+          m_oCauldronRect.y + i * CGame::sm_uElementPixelSize,
+          CGameManager::GetInstance().GetColorByElement(m_auIngredients[uIndex]));
       }
     }
   }
@@ -244,13 +255,13 @@ void CPotionsScene::Draw()
   for (uint32 uColumn = 0; uColumn <= CGame::sm_uNumElementsPerTier; ++uColumn)
   {
     const float fX = m_fPotionsGridX + uColumn * m_fCellSize;
-    render::DrawRectangleRec({ fX - fGridLineThickness * 0.5f, m_fPotionsGridY, fGridLineThickness, m_fPotionsGridHeight }, render::White);
+    DrawRectangleRec({ fX - fGridLineThickness * 0.5f, m_fPotionsGridY, fGridLineThickness, m_fPotionsGridHeight }, WHITE);
   }
 
   for (uint32 uRow = 0; uRow <= CGame::sm_uNumGroupsElements; ++uRow)
   {
     const float fY = m_fPotionsGridY + uRow * m_fCellSize;
-    render::DrawRectangleRec({ m_fPotionsGridX, fY - fGridLineThickness * 0.5f, m_fPotionsGridWidth, fGridLineThickness }, render::White);
+    DrawRectangleRec({ m_fPotionsGridX, fY - fGridLineThickness * 0.5f, m_fPotionsGridWidth, fGridLineThickness }, WHITE);
   }
 }                               
 

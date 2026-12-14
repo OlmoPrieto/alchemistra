@@ -6,9 +6,7 @@
 
 #include "base/types.h"
 #include "base/maths.h"
-#include "render/Types.h"
-#include "render/Texture.h"
-#include "render/RenderDevice.h"
+#include "raylib/raylib.h"
 
 class CGameManager;
 
@@ -81,7 +79,7 @@ private:
 
   SGameState m_oCurrentGameState;
   std::vector<SGameState> m_vctPreviousStates;
-  std::shared_ptr<render::Texture> m_spBackground;
+  std::shared_ptr<Texture2D> m_spBackground;
   uint32 m_uCurrentGameState = UINT32_MAX;
   uint32 m_uPreviousGameState = 0u;
   // TODO: probably will need to add +2 to vertical, in case you have elements atop and try to dump 2 vertical one (need to represent them but the game will be over)

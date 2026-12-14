@@ -2,8 +2,6 @@
 
 #include "game/game_manager.h"
 #include "game/game.h"
-#include "render/RenderAPI.h"
-#include "render/RenderAPI.h"
 
 // ------------------------
 
@@ -37,8 +35,8 @@ void CInventoryScene::Update(float _fDt)
 
 void CInventoryScene::Draw()
 {
-  render::DrawText("Inventory", CGameManager::sm_uWindowWidth * 0.5f - (render::GetFontDefault().baseSize * strlen("Inventory")) * 0.5f,
-    CGameManager::sm_uWindowHeight * 0.1f, render::GetFontDefault().baseSize * 2, render::White);
+  DrawText("Inventory", CGameManager::sm_uWindowWidth * 0.5f - (GetFontDefault().baseSize * strlen("Inventory")) * 0.5f, 
+    CGameManager::sm_uWindowHeight * 0.1f, GetFontDefault().baseSize * 2, WHITE);
 
   constexpr float fGridLineThickness = 1.0f;
   constexpr float fGridCellSizeScale = 2.0f;
@@ -51,13 +49,13 @@ void CInventoryScene::Draw()
   for (uint32 uColumn = 0; uColumn <= CGame::sm_uNumElementsPerTier; ++uColumn)
   {
     const float fX = fGridX + uColumn * fCellSize;
-    render::DrawRectangleRec({ fX - fGridLineThickness * 0.5f, fGridY, fGridLineThickness, fGridHeight }, render::White);
+    DrawRectangleRec({ fX - fGridLineThickness * 0.5f, fGridY, fGridLineThickness, fGridHeight }, WHITE);
   }
 
   for (uint32 uRow = 0; uRow <= CGame::sm_uNumGroupsElements; ++uRow)
   {
     const float fY = fGridY + uRow * fCellSize;
-    render::DrawRectangleRec({ fGridX, fY - fGridLineThickness * 0.5f, fGridWidth, fGridLineThickness }, render::White);
+    DrawRectangleRec({ fGridX, fY - fGridLineThickness * 0.5f, fGridWidth, fGridLineThickness }, WHITE);
   }
 
   const float fPadding = (fCellSize - CGame::sm_uElementPixelSize) * 0.25f;
@@ -66,16 +64,19 @@ void CInventoryScene::Draw()
   {
     for (uint32 j = 0; j < CGame::sm_uNumElementsPerTier; ++j)
     {
-      render::DrawTexture(*CGameManager::GetInstance().GetTextureByElement(j + i * CGame::sm_uNumElementsPerTier + 1), fGridX + j * fCellSize + fPadding + 1, fGridY + i * fCellSize + fPadding, CGameManager::GetInstance().GetColorByElement(j + i * CGame::sm_uNumElementsPerTier + 1));
+      DrawTexture(*CGameManager::GetInstance().GetTextureByElement(j + i * CGame::sm_uNumElementsPerTier + 1).get(), 
+        fGridX + j * fCellSize + fPadding + 1, 
+        fGridY + i * fCellSize + fPadding, 
+        CGameManager::GetInstance().GetColorByElement(j + i * CGame::sm_uNumElementsPerTier + 1));
 
       char sBuffer[8] = { '\0' };
       sprintf(sBuffer, "x%u", pInventory[j + i * CGame::sm_uNumElementsPerTier]);
 
-      render::DrawText(sBuffer,
+      DrawText(sBuffer, 
         fGridX + j * fCellSize + fPadding + CGame::sm_uElementPixelSize * 1.1f, // Little offset in each coordinate
         fGridY + i * fCellSize + fPadding + CGame::sm_uElementPixelSize * 1.2f, // Little offset in each coordinate
-        render::GetFontDefault().baseSize,
-        render::White);
+        GetFontDefault().baseSize, 
+        WHITE);
     }
   }
 }

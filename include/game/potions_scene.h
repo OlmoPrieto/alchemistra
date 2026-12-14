@@ -3,7 +3,7 @@
 #include "game/scene.h"
 #include "base/types.h"
 #include "base/maths.h"
-#include "render/Types.h"
+#include "raylib/raylib.h"
 
 class CPotionsScene : public CScene
 {
@@ -22,7 +22,7 @@ public:
 
 private:
   uint8 m_auIngredients[sm_uMaxIngredients] = { 0u };
-  render::Rect m_oCauldronRect = { 0.0f, 0.0f, 0.0f, 0.0f };
+  Rectangle m_oCauldronRect = { 0.0f, 0.0f, 0.0f, 0.0f };
   CVector2D m_v2CraftButtonPos;
   uint32 m_uCurrentNumIngredients         = 0u;
   float m_fCellSize                       = 0.0f;

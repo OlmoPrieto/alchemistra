@@ -1,7 +1,6 @@
 #pragma once
 
-#include "render/Types.h"
-#include "render/Window.h"
+#include "raylib/raylib.h"
 #include "base/types.h"
 #include "base/maths.h"
 #include "game/game.h"
@@ -51,7 +50,7 @@ public:
   void Destroy();
   void Loop();
   void Draw();
-  CVector2D GetMousePos() const { return { (float)(render::GetMouseX() / sm_uRenderFactor), (float)(render::GetMouseY() / sm_uRenderFactor) }; }
+  CVector2D GetMousePos() const { return { (float)(GetMouseX() / sm_uRenderFactor), (float)(GetMouseY() / sm_uRenderFactor) }; }
   CVector2D GetMousePosSnappedToBackground(int32 _iSnappedTo = 32u)
   {
     // Ints to avoid overflows
@@ -64,13 +63,13 @@ public:
     return v2SnappedPos;
   }
 
-  std::shared_ptr<render::Texture> GetTextureByElement(uint8 _uType);
-  render::Color GetColorByElement(uint8 _uType);
+  std::shared_ptr<Texture2D> GetTextureByElement(uint8 _uType);
+  Color GetColorByElement(uint8 _uType);
   const uint32* GetInventory() const { return m_auInventory; }
   const std::vector<uint8>* GetPotionsRecipes() const { return m_vctPotionsRecipes; }
   std::pair<EPotion, uint8>* GetPotions() { return m_aoPotions; }
-  std::shared_ptr<render::Texture> GetPotionTexture() const { return m_spPotion; }
-  render::Color GetPotionColor(uint8 _uType);
+  std::shared_ptr<Texture2D> GetPotionTexture() const { return m_spPotion; }
+  Color GetPotionColor(uint8 _uType);
 
 private:
   CGameManager();
@@ -80,11 +79,12 @@ private:
   std::vector<uint8> m_vctPotionsRecipes[(uint8)EPotion::COUNT];
   std::pair<EPotion, uint8> m_aoPotions[(uint8)EPotion::COUNT];
   uint32 m_auInventory[CGame::sm_uNumGroupsElements * CGame::sm_uNumElementsPerTier] = { 0u };
-  std::shared_ptr<render::Texture> m_spTriangle;
-  std::shared_ptr<render::Texture> m_spSquare;
-  std::shared_ptr<render::Texture> m_spPentagon;
-  std::shared_ptr<render::Texture> m_spCircle;
-  std::shared_ptr<render::Texture> m_spPotion;
+  RenderTexture2D m_oRenderTarget;
+  std::shared_ptr<Texture2D> m_spTriangle;
+  std::shared_ptr<Texture2D> m_spSquare;
+  std::shared_ptr<Texture2D> m_spPentagon;
+  std::shared_ptr<Texture2D> m_spCircle;
+  std::shared_ptr<Texture2D> m_spPotion;
   uint8 m_uCurrentScene = 0u;
   bool m_bWantClose = false;
 };

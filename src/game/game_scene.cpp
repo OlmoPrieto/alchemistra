@@ -61,7 +61,7 @@ void CGameScene::Draw()
   //  oBounds.height  = CGameManager::sm_uWindowHeight  * 0.7f;
   //  oBounds.x       = CGameManager::sm_uWindowWidth   * 0.5f - oBounds.width  * 0.5f;
   //  oBounds.y       = CGameManager::sm_uWindowHeight  * 0.5f - oBounds.height * 0.5f;
-  //  render::DrawRectangleRounded(oBounds, 0.05f, 8, Color{ 180u, 180u, 180u, 255u });
+  //  DrawRectangleRounded(oBounds, 0.05f, 8, Color{ 180u, 180u, 180u, 255u });
 
   //  CVector2D v2ButtonSize = CButton::CalculateSize("RESUME");
   //  const CVector2D v2ButtonPos{ oBounds.x + oBounds.width * 0.5f,

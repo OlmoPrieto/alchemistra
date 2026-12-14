@@ -9,16 +9,6 @@ A simple C++ project using GCC and VS Code.
 
 ## Building
 
-The new renderer build is defined in the root `CMakeLists.txt`. Its
-`ALCHEMISTRA_HEADLESS` mode is for compile/link validation only. The Vulkan
-backend is not implemented yet; Vulkan and GLFW package discovery currently
-only prepares the dependency path for that backend.
-
-```powershell
-cmake -S . -B build/cmake -DALCHEMISTRA_HEADLESS=ON
-cmake --build build/cmake
-```
-
 Using VS Code task (Ctrl+Shift+B):
 - Compiles with g++ to generate alchemistra.exe
 
