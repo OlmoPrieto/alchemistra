@@ -11,6 +11,9 @@ namespace render
       void Shutdown() override { m_ready = false; }
       bool BeginFrame(Color) override { return m_ready; }
       void EndFrame() override {}
+      void DrawTriangle() override {}
+      bool WindowShouldClose() const override { return !m_ready; }
+      void PollEvents() override {}
       void DrawRect(Rect, Color, float, float) override {}
       void DrawLine(Vec2, Vec2, float, Color) override {}
       void DrawTexture(Texture, Rect, Rect, Color) override {}

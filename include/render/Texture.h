@@ -15,6 +15,10 @@ namespace render
     std::vector<std::uint8_t> rgba;
   };
 
+  using Image = ImageData;
+  using Texture2D = Texture;
+  using RenderTexture2D = RenderTexture;
+
   ImageData LoadImage(const std::string& path);
   Texture CreateTexture(const ImageData& image);
   Texture LoadTexture(const std::string& path);

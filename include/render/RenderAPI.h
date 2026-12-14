@@ -11,10 +11,22 @@
 namespace render
 {
   bool Initialize(const WindowDesc& desc, Backend backend = Backend::Vulkan);
+  inline void InitWindow(int width, int height, const char* title)
+  { Initialize({ width, height, title, true, false }, Backend::Vulkan); }
   void Shutdown();
+  inline void CloseWindow() { Shutdown(); }
   Texture LoadTexture(const std::string& path);
   Texture CreateTexture(const ImageData& image);
+  ImageData GenImageColor(int width, int height, Color color);
+  Texture LoadTextureFromImage(const ImageData& image);
   void DestroyTexture(Texture& texture);
+  void UnloadTexture(Texture& texture);
+  inline void UnloadImage(ImageData& image) { image = {}; }
+  RenderTexture LoadRenderTexture(int width, int height);
+  void UnloadRenderTexture(RenderTexture& target);
+  void BeginTextureMode(RenderTexture target);
+  void EndTextureMode();
+  void ClearBackground(Color color);
   void SetTextureFilter(Texture texture, Filter filter);
   void SetBlendMode(BlendMode mode);
   Shader LoadShader(const std::string& vertexSpirv, const std::string& fragmentSpirv);
@@ -23,6 +35,8 @@ namespace render
   void SetUniform(Shader shader, const char* name, const float* values, std::uint32_t count);
   void DestroyShader(Shader& shader);
   void SetClipboardText(const char* text);
+
+  void EndDrawing();
 
   bool WindowShouldClose();
   void PollEvents();
@@ -43,8 +57,9 @@ namespace render
   const char* GetClipboardText();
   bool IsWindowReady();
 
-  inline void BeginDrawing(Color clear = Black) { Device().BeginFrame(clear); }
-  inline void EndDrawing() { Device().EndFrame(); }
+  inline bool BeginDrawing(Color clear = Black) { return Device().BeginFrame(clear); }
+  inline void Clear(Color color) { Device().Clear(color); }
+  inline void DrawTriangle() { Device().DrawTriangle(); }
   inline void DrawRectangle(Rect rect, Color color) { Device().DrawRect(rect, color); }
   inline void DrawRectangleRec(Rect rect, Color color) { Device().DrawRect(rect, color); }
   inline void DrawRectangle(int x, int y, int width, int height, Color color)
@@ -53,11 +68,11 @@ namespace render
   }
   inline void DrawRoundedRectangle(Rect rect, float radius, Color color)
   {
-    Device().DrawRect(rect, color, radius);
+    Device().DrawRect(rect, color, radius * (rect.width < rect.height ? rect.width : rect.height) * 0.5f);
   }
   inline void DrawRoundedRectangleLines(Rect rect, float radius, float border, Color color)
   {
-    Device().DrawRect(rect, color, radius, border);
+    Device().DrawRect(rect, color, radius * (rect.width < rect.height ? rect.width : rect.height) * 0.5f, border);
   }
   inline void DrawRectangleRounded(Rect rect, float radius, int, Color color)
   {
@@ -88,18 +103,25 @@ namespace render
   {
     DrawTexture(texture, { x, y, (float)texture.width, (float)texture.height }, tint);
   }
-  inline void DrawTexturePro(Texture texture, Rect source, Rect destination, Color tint = White)
+  inline void DrawTextureEx(Texture texture, Vec2 position, float rotation, float scale, Color tint = White)
   {
-    Device().DrawTexture(texture, source, destination, tint);
+    const Rect destination{ position.x, position.y,
+      (float)texture.width * scale, (float)texture.height * scale };
+    Device().DrawTexturePro(texture,
+      { 0.0f, 0.0f, (float)texture.width, (float)texture.height },
+      destination, {}, rotation, tint);
   }
+  inline void DrawTexturePro(Texture texture, Rect source, Rect destination, Color tint = White)
+  { Device().DrawTexture(texture, source, destination, tint); }
+  inline void DrawTexturePro(Texture texture, Rect source, Rect destination, Vec2 origin, float rotation, Color tint = White)
+  { Device().DrawTexturePro(texture, source, destination, origin, rotation, tint); }
   inline void DrawText(const char* text, float x, float y, float size, Color color)
   {
     Device().DrawText(text, { x, y }, size, color);
   }
   inline void DrawTextEx(Font, const char* text, Vec2 position, float size, float spacing, Color color)
   {
-    (void)spacing;
-    Device().DrawText(text, position, size, color);
+    Device().DrawText(text, position, size, spacing, color);
   }
   inline void BeginScissorMode(int x, int y, int width, int height)
   {
@@ -115,7 +137,11 @@ namespace render
   inline Vec2 MeasureTextEx(Font, const char* text, float size, float spacing)
   {
     Vec2 measured = Device().MeasureText(text, size);
-    if (text && *text) measured.x += spacing * (float)(std::char_traits<char>::length(text) - 1);
+    std::size_t count = 0;
+    if (text)
+      for (const unsigned char* p = reinterpret_cast<const unsigned char*>(text); *p; ++p)
+        if ((*p & 0xc0) != 0x80) ++count;
+    if (count > 1) measured.x += spacing * (float)(count - 1);
     return measured;
   }
   inline int MeasureText(const char* text, int size)

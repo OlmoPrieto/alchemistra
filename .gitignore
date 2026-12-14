@@ -6,6 +6,7 @@
 *.suo
 *.sln
 *.vcxproj
+!Win/alchemistra.vcxproj
 *.filters
 
 # --- CMake (Compilation) ---
