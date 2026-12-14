@@ -16,6 +16,8 @@ CMakeCache.txt
 Makefile
 cmake_install.cmake
 vcpkg_installed/
+Android/.gradle/
+Android/local.properties
 
 # --- Common Output Directories ---
 build/
