@@ -19,9 +19,9 @@ namespace render
   using Texture2D = Texture;
   using RenderTexture2D = RenderTexture;
 
-  ImageData LoadImage(const std::string& path);
-  Texture CreateTexture(const ImageData& image);
-  Texture LoadTexture(const std::string& path);
-  void DestroyTexture(Texture& texture);
-  void SetTextureFilter(Texture texture, Filter filter);
-}
+  ImageData LoadImage(const std::string &sPath);
+  Texture CreateTexture(const ImageData &oImage);
+  Texture LoadTexture(const std::string &sPath);
+  void DestroyTexture(Texture &oTexture);
+  void SetTextureFilter(Texture oTexture, Filter eFilter);
+} // namespace render

@@ -5,19 +5,19 @@
 
 namespace render
 {
-  ImageData LoadImage(const std::string& path)
+  ImageData LoadImage(const std::string &sPath)
   {
-    ImageData image;
-    int channels = 0;
-    stbi_uc* pixels = stbi_load(path.c_str(), &image.width, &image.height, &channels, STBI_rgb_alpha);
-    if (!pixels)
+    ImageData oImage;
+    int iChannels = 0;
+    stbi_uc *pPixels = stbi_load(sPath.c_str(), &oImage.width, &oImage.height, &iChannels, STBI_rgb_alpha);
+    if (!pPixels)
     {
-      image.width = image.height = 0;
-      return image;
+      oImage.width = oImage.height = 0;
+      return oImage;
     }
-    const size_t size = (size_t)image.width * (size_t)image.height * 4;
-    image.rgba.assign(pixels, pixels + size);
-    stbi_image_free(pixels);
-    return image;
+    const size_t uSize = (size_t)oImage.width * (size_t)oImage.height * 4;
+    oImage.rgba.assign(pPixels, pPixels + uSize);
+    stbi_image_free(pPixels);
+    return oImage;
   }
-}
+} // namespace render

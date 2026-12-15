@@ -9,12 +9,15 @@ namespace render
   struct Shader
   {
     std::uint64_t id = 0;
-    explicit operator bool() const { return id != 0; }
+    explicit operator bool() const
+    {
+      return id != 0;
+    }
   };
 
-  Shader LoadShader(const std::string& vertexSpirv, const std::string& fragmentSpirv);
-  void UseShader(Shader shader);
-  void SetUniform(Shader shader, const char* name, float value);
-  void SetUniform(Shader shader, const char* name, const float* values, std::uint32_t count);
-  void DestroyShader(Shader& shader);
-}
+  Shader LoadShader(const std::string &sVertexSpirv, const std::string &sFragmentSpirv);
+  void UseShader(Shader oShader);
+  void SetUniform(Shader oShader, const char *pName, float fValue);
+  void SetUniform(Shader oShader, const char *pName, const float *afValues, std::uint32_t uCount);
+  void DestroyShader(Shader &oShader);
+} // namespace render

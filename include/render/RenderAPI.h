@@ -5,42 +5,51 @@
 #include "render/Texture.h"
 #include "render/Window.h"
 
-#include <string>
 #include <cstring>
+#include <string>
 
 namespace render
 {
-  bool Initialize(const WindowDesc& desc, Backend backend = Backend::Vulkan);
-  inline void InitWindow(int width, int height, const char* title)
-  { Initialize({ width, height, title, true, false }, Backend::Vulkan); }
+  // Selects and initializes the process-wide backend; Initialize replaces any previously active device.
+  bool Initialize(const WindowDesc &oWindowDesc, Backend eBackend = Backend::Vulkan);
+  inline void InitWindow(int iWidth, int iHeight, const char *pTitle)
+  {
+    Initialize({iWidth, iHeight, pTitle, true, false}, Backend::Vulkan);
+  }
   void Shutdown();
-  inline void CloseWindow() { Shutdown(); }
-  Texture LoadTexture(const std::string& path);
-  Texture CreateTexture(const ImageData& image);
-  ImageData GenImageColor(int width, int height, Color color);
-  Texture LoadTextureFromImage(const ImageData& image);
-  void DestroyTexture(Texture& texture);
-  void UnloadTexture(Texture& texture);
-  inline void UnloadImage(ImageData& image) { image = {}; }
-  RenderTexture LoadRenderTexture(int width, int height);
-  void UnloadRenderTexture(RenderTexture& target);
-  void BeginTextureMode(RenderTexture target);
+  inline void CloseWindow()
+  {
+    Shutdown();
+  }
+  Texture LoadTexture(const std::string &sPath);
+  Texture CreateTexture(const ImageData &oImage);
+  ImageData GenImageColor(int iWidth, int iHeight, Color oColor);
+  Texture LoadTextureFromImage(const ImageData &oImage);
+  void DestroyTexture(Texture &oTexture);
+  void UnloadTexture(Texture &oTexture);
+  inline void UnloadImage(ImageData &oImage)
+  {
+    oImage = {};
+  }
+  RenderTexture LoadRenderTexture(int iWidth, int iHeight);
+  void UnloadRenderTexture(RenderTexture &oTarget);
+  void BeginTextureMode(RenderTexture oTarget);
   void EndTextureMode();
-  void ClearBackground(Color color);
-  void SetTextureFilter(Texture texture, Filter filter);
-  void SetBlendMode(BlendMode mode);
-  Shader LoadShader(const std::string& vertexSpirv, const std::string& fragmentSpirv);
-  void UseShader(Shader shader);
-  void SetUniform(Shader shader, const char* name, float value);
-  void SetUniform(Shader shader, const char* name, const float* values, std::uint32_t count);
-  void DestroyShader(Shader& shader);
-  void SetClipboardText(const char* text);
+  void ClearBackground(Color oColor);
+  void SetTextureFilter(Texture oTexture, Filter eFilter);
+  void SetBlendMode(BlendMode eMode);
+  Shader LoadShader(const std::string &sVertexSpirv, const std::string &sFragmentSpirv);
+  void UseShader(Shader oShader);
+  void SetUniform(Shader oShader, const char *pName, float fValue);
+  void SetUniform(Shader oShader, const char *pName, const float *afValues, std::uint32_t uCount);
+  void DestroyShader(Shader &oShader);
+  void SetClipboardText(const char *pText);
 
   void EndDrawing();
 
   bool WindowShouldClose();
   void PollEvents();
-  void SetTargetFPS(unsigned int fps);
+  void SetTargetFPS(unsigned int uFps);
   float GetFrameTime();
   double GetTime();
   int GetScreenWidth();
@@ -48,104 +57,129 @@ namespace render
   Vec2 GetMousePosition();
   int GetMouseX();
   int GetMouseY();
-  bool IsKeyPressed(Key key);
-  bool IsKeyDown(Key key);
-  bool IsMouseButtonPressed(MouseButton button);
-  bool IsMouseButtonDown(MouseButton button);
-  bool IsMouseButtonReleased(MouseButton button);
+  bool IsKeyPressed(Key eKey);
+  bool IsKeyDown(Key eKey);
+  bool IsMouseButtonPressed(MouseButton eButton);
+  bool IsMouseButtonDown(MouseButton eButton);
+  bool IsMouseButtonReleased(MouseButton eButton);
   int GetCharPressed();
-  const char* GetClipboardText();
+  const char *GetClipboardText();
   bool IsWindowReady();
 
-  inline bool BeginDrawing(Color clear = Black) { return Device().BeginFrame(clear); }
-  inline void Clear(Color color) { Device().Clear(color); }
-  inline void DrawTriangle() { Device().DrawTriangle(); }
-  inline void DrawRectangle(Rect rect, Color color) { Device().DrawRect(rect, color); }
-  inline void DrawRectangleRec(Rect rect, Color color) { Device().DrawRect(rect, color); }
-  inline void DrawRectangle(int x, int y, int width, int height, Color color)
+  // Opens a frame only when the backend acquired a drawable target; pair success with EndDrawing.
+  bool BeginDrawing(Color oClear = Black);
+  inline void Clear(Color oColor)
   {
-    Device().DrawRect({ (float)x, (float)y, (float)width, (float)height }, color);
+    Device().Clear(oColor);
   }
-  inline void DrawRoundedRectangle(Rect rect, float radius, Color color)
+  inline void DrawTriangle()
   {
-    Device().DrawRect(rect, color, radius * (rect.width < rect.height ? rect.width : rect.height) * 0.5f);
+    Device().DrawTriangle();
   }
-  inline void DrawRoundedRectangleLines(Rect rect, float radius, float border, Color color)
+  inline void DrawRectangle(Rect oRect, Color oColor)
   {
-    Device().DrawRect(rect, color, radius * (rect.width < rect.height ? rect.width : rect.height) * 0.5f, border);
+    Device().DrawRect(oRect, oColor);
   }
-  inline void DrawRectangleRounded(Rect rect, float radius, int, Color color)
+  inline void DrawRectangleRec(Rect oRect, Color oColor)
   {
-    DrawRoundedRectangle(rect, radius, color);
+    Device().DrawRect(oRect, oColor);
   }
-  inline void DrawRectangleRoundedLinesEx(Rect rect, float radius, int, float border, Color color)
+  inline void DrawRectangle(int x, int y, int iWidth, int iHeight, Color oColor)
   {
-    DrawRoundedRectangleLines(rect, radius, border, color);
+    Device().DrawRect({(float)x, (float)y, (float)iWidth, (float)iHeight}, oColor);
   }
-  inline void DrawLine(Vec2 from, Vec2 to, float thickness, Color color)
+  inline void DrawRoundedRectangle(Rect oRect, float fRadius, Color oColor)
   {
-    Device().DrawLine(from, to, thickness, color);
+    Device().DrawRect(oRect, oColor, fRadius * (oRect.width < oRect.height ? oRect.width : oRect.height) * 0.5f);
   }
-  inline void DrawLine(float x1, float y1, float x2, float y2, Color color)
+  inline void DrawRoundedRectangleLines(Rect oRect, float fRadius, float fBorder, Color oColor)
   {
-    Device().DrawLine({ x1, y1 }, { x2, y2 }, 1.0f, color);
+    Device().DrawRect(oRect, oColor, fRadius * (oRect.width < oRect.height ? oRect.width : oRect.height) * 0.5f,
+                      fBorder);
   }
-  inline void DrawLineEx(Vec2 from, Vec2 to, float thickness, Color color)
+  inline void DrawRectangleRounded(Rect oRect, float fRadius, int, Color oColor)
   {
-    Device().DrawLine(from, to, thickness, color);
+    DrawRoundedRectangle(oRect, fRadius, oColor);
   }
-  inline void DrawTexture(Texture texture, Rect destination, Color tint = White)
+  inline void DrawRectangleRoundedLinesEx(Rect oRect, float fRadius, int, float fBorder, Color oColor)
   {
-    Device().DrawTexture(texture,
-      { 0.0f, 0.0f, (float)texture.width, (float)texture.height }, destination, tint);
+    DrawRoundedRectangleLines(oRect, fRadius, fBorder, oColor);
   }
-  inline void DrawTexture(Texture texture, float x, float y, Color tint)
+  inline void DrawLine(Vec2 v2From, Vec2 v2To, float fThickness, Color oColor)
   {
-    DrawTexture(texture, { x, y, (float)texture.width, (float)texture.height }, tint);
+    Device().DrawLine(v2From, v2To, fThickness, oColor);
   }
-  inline void DrawTextureEx(Texture texture, Vec2 position, float rotation, float scale, Color tint = White)
+  inline void DrawLine(float fX1, float fY1, float fX2, float fY2, Color oColor)
   {
-    const Rect destination{ position.x, position.y,
-      (float)texture.width * scale, (float)texture.height * scale };
-    Device().DrawTexturePro(texture,
-      { 0.0f, 0.0f, (float)texture.width, (float)texture.height },
-      destination, {}, rotation, tint);
+    Device().DrawLine({fX1, fY1}, {fX2, fY2}, 1.0f, oColor);
   }
-  inline void DrawTexturePro(Texture texture, Rect source, Rect destination, Color tint = White)
-  { Device().DrawTexture(texture, source, destination, tint); }
-  inline void DrawTexturePro(Texture texture, Rect source, Rect destination, Vec2 origin, float rotation, Color tint = White)
-  { Device().DrawTexturePro(texture, source, destination, origin, rotation, tint); }
-  inline void DrawText(const char* text, float x, float y, float size, Color color)
+  inline void DrawLineEx(Vec2 v2From, Vec2 v2To, float fThickness, Color oColor)
   {
-    Device().DrawText(text, { x, y }, size, color);
+    Device().DrawLine(v2From, v2To, fThickness, oColor);
   }
-  inline void DrawTextEx(Font, const char* text, Vec2 position, float size, float spacing, Color color)
+  inline void DrawTexture(Texture oTexture, Rect oDestination, Color oTint = White)
   {
-    Device().DrawText(text, position, size, spacing, color);
+    Device().DrawTexture(oTexture, {0.0f, 0.0f, (float)oTexture.width, (float)oTexture.height}, oDestination, oTint);
   }
-  inline void BeginScissorMode(int x, int y, int width, int height)
+  inline void DrawTexture(Texture oTexture, float fX, float fY, Color oTint)
   {
-    Device().PushScissor({ (float)x, (float)y, (float)width, (float)height });
+    DrawTexture(oTexture, {fX, fY, (float)oTexture.width, (float)oTexture.height}, oTint);
   }
-  inline void EndScissorMode() { Device().PopScissor(); }
-  inline bool CheckCollisionPointRec(Vec2 point, Rect rect)
+  inline void DrawTextureEx(Texture oTexture, Vec2 v2Position, float fRotation, float fScale, Color oTint = White)
   {
-    return point.x >= rect.x && point.x <= rect.x + rect.width &&
-      point.y >= rect.y && point.y <= rect.y + rect.height;
+    const Rect oDestination{v2Position.x, v2Position.y, (float)oTexture.width * fScale,
+                            (float)oTexture.height * fScale};
+    Device().DrawTexturePro(oTexture, {0.0f, 0.0f, (float)oTexture.width, (float)oTexture.height}, oDestination, {},
+                            fRotation, oTint);
   }
-  inline Font GetFontDefault() { return {}; }
-  inline Vec2 MeasureTextEx(Font, const char* text, float size, float spacing)
+  inline void DrawTexturePro(Texture oTexture, Rect oSource, Rect oDestination, Color oTint = White)
   {
-    Vec2 measured = Device().MeasureText(text, size);
-    std::size_t count = 0;
-    if (text)
-      for (const unsigned char* p = reinterpret_cast<const unsigned char*>(text); *p; ++p)
-        if ((*p & 0xc0) != 0x80) ++count;
-    if (count > 1) measured.x += spacing * (float)(count - 1);
-    return measured;
+    Device().DrawTexture(oTexture, oSource, oDestination, oTint);
   }
-  inline int MeasureText(const char* text, int size)
+  inline void DrawTexturePro(Texture oTexture, Rect oSource, Rect oDestination, Vec2 v2Origin, float fRotation,
+                             Color oTint = White)
   {
-    return (int)Device().MeasureText(text, (float)size).x;
+    Device().DrawTexturePro(oTexture, oSource, oDestination, v2Origin, fRotation, oTint);
   }
-}
+  inline void DrawText(const char *pText, float fX, float fY, float fSize, Color oColor)
+  {
+    Device().DrawText(pText, {fX, fY}, fSize, oColor);
+  }
+  inline void DrawTextEx(Font, const char *pText, Vec2 v2Position, float fSize, float fSpacing, Color oColor)
+  {
+    Device().DrawText(pText, v2Position, fSize, fSpacing, oColor);
+  }
+  inline void BeginScissorMode(int iX, int iY, int iWidth, int iHeight)
+  {
+    Device().PushScissor({(float)iX, (float)iY, (float)iWidth, (float)iHeight});
+  }
+  inline void EndScissorMode()
+  {
+    Device().PopScissor();
+  }
+  inline bool CheckCollisionPointRec(Vec2 v2Point, Rect oRect)
+  {
+    return v2Point.x >= oRect.x && v2Point.x <= oRect.x + oRect.width && v2Point.y >= oRect.y &&
+           v2Point.y <= oRect.y + oRect.height;
+  }
+  inline Font GetFontDefault()
+  {
+    return {};
+  }
+  inline Vec2 MeasureTextEx(Font, const char *pText, float fSize, float fSpacing)
+  {
+    Vec2 v2Measured = Device().MeasureText(pText, fSize);
+    std::size_t uCount = 0;
+    if (pText)
+      for (const unsigned char *pCharacter = reinterpret_cast<const unsigned char *>(pText); *pCharacter; ++pCharacter)
+        if ((*pCharacter & 0xc0) != 0x80)
+          ++uCount;
+    if (uCount > 1)
+      v2Measured.x += fSpacing * (float)(uCount - 1);
+    return v2Measured;
+  }
+  inline int MeasureText(const char *pText, int iSize)
+  {
+    return (int)Device().MeasureText(pText, (float)iSize).x;
+  }
+} // namespace render

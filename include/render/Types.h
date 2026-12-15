@@ -31,14 +31,20 @@ namespace render
     std::uint64_t id = 0;
     int width = 0;
     int height = 0;
-    explicit operator bool() const { return id != 0; }
+    explicit operator bool() const
+    {
+      return id != 0;
+    }
   };
 
   struct RenderTexture
   {
     std::uint64_t id = 0;
     Texture texture{};
-    explicit operator bool() const { return id != 0 && (bool)texture; }
+    explicit operator bool() const
+    {
+      return id != 0 && (bool)texture;
+    }
   };
 
   struct Font
@@ -53,31 +59,60 @@ namespace render
   {
     int width = 800;
     int height = 600;
-    const char* title = "alchemistra";
+    const char *title = "alchemistra";
     bool resizable = true;
     bool validation = false;
   };
 
-  enum class Backend : std::uint8_t { Vulkan, Metal, Headless };
-  enum class BlendMode : std::uint8_t { Alpha, Additive, Opaque };
-  enum class Filter : std::uint8_t { Nearest, Linear };
+  enum class Backend : std::uint8_t
+  {
+    Vulkan,
+    Metal,
+    Headless
+  };
+  enum class BlendMode : std::uint8_t
+  {
+    Alpha,
+    Additive,
+    Opaque
+  };
+  enum class Filter : std::uint8_t
+  {
+    Nearest,
+    Linear
+  };
   enum class Key : std::uint8_t
   {
-    Escape, Left, Right, Backspace, Delete, LeftControl, RightControl, V, R, P,
+    Escape,
+    Left,
+    Right,
+    Backspace,
+    Delete,
+    LeftControl,
+    RightControl,
+    V,
+    R,
+    P,
     Count
   };
-  enum class MouseButton : std::uint8_t { Left, Right, Middle, Count };
+  enum class MouseButton : std::uint8_t
+  {
+    Left,
+    Right,
+    Middle,
+    Count
+  };
 
-  inline constexpr Color LightGray{ 200, 200, 200, 255 };
-  inline constexpr Color Gray{ 130, 130, 130, 255 };
-  inline constexpr Color DarkGray{ 80, 80, 80, 255 };
-  inline constexpr Color Yellow{ 253, 249, 0, 255 };
-  inline constexpr Color Gold{ 255, 203, 0, 255 };
-  inline constexpr Color Red{ 230, 41, 55, 255 };
-  inline constexpr Color Green{ 0, 228, 48, 255 };
-  inline constexpr Color Blue{ 0, 121, 241, 255 };
-  inline constexpr Color Purple{ 200, 122, 255, 255 };
-  inline constexpr Color Transparent{ 0, 0, 0, 0 };
+  inline constexpr Color LightGray{200, 200, 200, 255};
+  inline constexpr Color Gray{130, 130, 130, 255};
+  inline constexpr Color DarkGray{80, 80, 80, 255};
+  inline constexpr Color Yellow{253, 249, 0, 255};
+  inline constexpr Color Gold{255, 203, 0, 255};
+  inline constexpr Color Red{230, 41, 55, 255};
+  inline constexpr Color Green{0, 228, 48, 255};
+  inline constexpr Color Blue{0, 121, 241, 255};
+  inline constexpr Color Purple{200, 122, 255, 255};
+  inline constexpr Color Transparent{0, 0, 0, 0};
 
   inline constexpr Key KEY_ESCAPE = Key::Escape;
   inline constexpr Key KEY_LEFT = Key::Left;
@@ -95,9 +130,9 @@ namespace render
   inline constexpr Filter TEXTURE_FILTER_POINT = Filter::Nearest;
   inline constexpr Filter TEXTURE_FILTER_BILINEAR = Filter::Linear;
 
-  inline constexpr Color White{ 255, 255, 255, 255 };
-  inline constexpr Color Black{ 0, 0, 0, 255 };
-  inline constexpr Color SkyBlue{ 102, 191, 255, 255 };
+  inline constexpr Color White{255, 255, 255, 255};
+  inline constexpr Color Black{0, 0, 0, 255};
+  inline constexpr Color SkyBlue{102, 191, 255, 255};
   inline constexpr Color WHITE = White;
   inline constexpr Color BLACK = Black;
   inline constexpr Color LIGHTGRAY = LightGray;
@@ -111,4 +146,4 @@ namespace render
   inline constexpr Color PURPLE = Purple;
   inline constexpr Color SKYBLUE = SkyBlue;
   inline constexpr Color BLANK = Transparent;
-}
+} // namespace render
