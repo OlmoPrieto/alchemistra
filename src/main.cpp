@@ -1,60 +1,36 @@
-#include <iostream>
-#include <cassert>
-#ifndef __ANDROID__
-#include <filesystem>
-#include <algorithm>
-#include <cctype>
-#endif
-
 #include "game/game_manager.h"
 
-int main(int argc, char** argv)
+#include <cstring>
+#include <filesystem>
+
+namespace
 {
-#ifndef __ANDROID__
-  // Fix working directory
-  std::filesystem::path oCurrentPath = std::filesystem::current_path();
-  bool bAnotherFolder = true;
-  while (bAnotherFolder)
+  void SetProjectWorkingDirectory()
   {
-    std::string sCurrentFolderName = oCurrentPath.filename().string();
-    std::transform(sCurrentFolderName.begin(), sCurrentFolderName.end(), sCurrentFolderName.begin(), ::tolower);
-    if (sCurrentFolderName == "debug" || sCurrentFolderName == "release" ||
-        sCurrentFolderName == "build" || sCurrentFolderName == "win" ||
-        sCurrentFolderName == "bin"   || sCurrentFolderName == "x64" ||
-        sCurrentFolderName == "x86")
-    {
-      oCurrentPath = oCurrentPath.parent_path();
-    }
-    else
-    {
-      bAnotherFolder = false;
-    }
-  }
-  std::filesystem::current_path(oCurrentPath);
-
-  CGameManager& oGameManager = CGameManager::GetInstance();
-  oGameManager.Init();
-
-  while (oGameManager.WantClose() == false)
-  {
-    oGameManager.Loop();
+    std::filesystem::path oProjectRoot = std::filesystem::current_path();
+    while (oProjectRoot.filename() == "Debug" || oProjectRoot.filename() == "Release" ||
+           oProjectRoot.filename() == "build" || oProjectRoot.filename() == "win" || oProjectRoot.filename() == "bin" ||
+           oProjectRoot.filename() == "x64" || oProjectRoot.filename() == "x86")
+      oProjectRoot = oProjectRoot.parent_path();
+    std::filesystem::current_path(oProjectRoot);
   }
 
-  oGameManager.Destroy();
-#else
-  (void)argc;
-  (void)argv;
-
-  CGameManager& oGameManager = CGameManager::GetInstance();
-  oGameManager.Init();
-
-  while (oGameManager.WantClose() == false)
+  int RunGame()
   {
-    oGameManager.Loop();
+    SetProjectWorkingDirectory();
+    CGameManager &oGameManager = CGameManager::GetInstance();
+    oGameManager.Init();
+    while (!oGameManager.WantClose() && !WindowShouldClose())
+      oGameManager.Loop();
+    oGameManager.Destroy();
+    return 0;
   }
+}
 
-  oGameManager.Destroy();
-#endif
-
-  return 0;
+int main(int argc, char **argv)
+{
+  if (argc > 1 && (std::strcmp(argv[1], "--play-raylib") == 0 ||
+                   std::strcmp(argv[1], "--play-vulkan") == 0))
+    return RunGame();
+  return RunGame();
 }

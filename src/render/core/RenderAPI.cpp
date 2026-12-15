@@ -1,71 +1,243 @@
 #include "render/RenderAPI.h"
 
-#include <chrono>
-#include <thread>
+#include <limits>
 
 namespace render
 {
   namespace
   {
-    bool s_initialized = false;
-    unsigned int s_targetFps = 0;
-    auto s_frameStart = std::chrono::steady_clock::now();
-    float s_frameTime = 1.0f / 60.0f;
+    // Tracks facade lifecycle separately from device ownership and prevents nested frame submission.
+    bool s_bInitialized = false;
+    bool s_bFrameOpen = false;
   }
 
-  bool Initialize(const WindowDesc& desc, Backend backend)
+  bool Initialize(const WindowDesc &oWindowDesc, Backend eBackend)
   {
-    std::unique_ptr<IRenderDevice> device;
-    switch (backend)
+    if (s_bInitialized)
+      Shutdown();
+    std::unique_ptr<IRenderDevice> spDevice;
+    switch (eBackend)
     {
-      case Backend::Vulkan: device = CreateVulkanDevice(); break;
-      case Backend::Metal: device = CreateMetalDevice(); break;
-      case Backend::Headless: device = CreateHeadlessDevice(); break;
+    case Backend::Vulkan:
+      spDevice = CreateVulkanDevice();
+      break;
+    case Backend::Metal:
+      spDevice = CreateMetalDevice();
+      break;
+    case Backend::Headless:
+      spDevice = CreateHeadlessDevice();
+      break;
+    default:
+      return false;
     }
-    if (!device || !device->Initialize(desc)) return false;
-    SetDevice(std::move(device));
-    s_initialized = true;
-    s_frameStart = std::chrono::steady_clock::now();
+    if (!spDevice || !spDevice->Initialize(oWindowDesc))
+      return false;
+    SetDevice(std::move(spDevice));
+    s_bInitialized = true;
+    s_bFrameOpen = false;
     return true;
   }
 
   void Shutdown()
   {
-    if (s_initialized) Device().Shutdown();
+    if (s_bInitialized)
+      Device().Shutdown();
     SetDevice(nullptr);
-    s_initialized = false;
+    s_bInitialized = false;
+    s_bFrameOpen = false;
   }
 
-  Texture LoadTexture(const std::string&) { return {}; }
-  Texture CreateTexture(const ImageData& image) { return Device().CreateTexture(image); }
-  void DestroyTexture(Texture& texture) { Device().DestroyTexture(texture); texture = {}; }
-  void SetTextureFilter(Texture, Filter) {}
-  void SetBlendMode(BlendMode mode) { Device().SetBlendMode(mode); }
-  Shader LoadShader(const std::string&, const std::string&) { return {}; }
-  void UseShader(Shader) {}
-  void SetUniform(Shader, const char*, float) {}
-  void SetUniform(Shader, const char*, const float*, std::uint32_t) {}
-  void DestroyShader(Shader& shader) { shader = {}; }
+  bool BeginDrawing(Color oClear)
+  {
+    if (!s_bInitialized || s_bFrameOpen)
+      return false;
+    s_bFrameOpen = Device().BeginFrame(oClear);
+    return s_bFrameOpen;
+  }
 
-  bool WindowShouldClose() { return !s_initialized; }
-  void PollEvents() {}
-  void SetTargetFPS(unsigned int fps) { s_targetFps = fps; }
-  float GetFrameTime() { return s_frameTime; }
+  Texture LoadTexture(const std::string &sPath)
+  {
+    ImageData oImage = LoadImage(sPath);
+    if (oImage.width <= 0 || oImage.height <= 0)
+      return {};
+    Texture oTexture = Device().CreateTexture(oImage);
+    return oTexture;
+  }
+  Texture CreateTexture(const ImageData &oImage)
+  {
+    return Device().CreateTexture(oImage);
+  }
+  Texture LoadTextureFromImage(const ImageData &oImage)
+  {
+    return CreateTexture(oImage);
+  }
+  ImageData GenImageColor(int iWidth, int iHeight, Color oColor)
+  {
+    ImageData oImage;
+    if (iWidth <= 0 || iHeight <= 0)
+      return oImage;
+    const size_t width = (size_t)iWidth;
+    const size_t height = (size_t)iHeight;
+    if (width > std::numeric_limits<size_t>::max() / 4 / height)
+      return oImage;
+    oImage.width = iWidth;
+    oImage.height = iHeight;
+    oImage.rgba.resize(width * height * 4);
+    for (size_t i = 0; i < oImage.rgba.size(); i += 4)
+    {
+      oImage.rgba[i] = oColor.r;
+      oImage.rgba[i + 1] = oColor.g;
+      oImage.rgba[i + 2] = oColor.b;
+      oImage.rgba[i + 3] = oColor.a;
+    }
+    return oImage;
+  }
+  void DestroyTexture(Texture &oTexture)
+  {
+    if (oTexture)
+      Device().DestroyTexture(oTexture);
+    oTexture = {};
+  }
+  void UnloadTexture(Texture &oTexture)
+  {
+    DestroyTexture(oTexture);
+  }
+  RenderTexture LoadRenderTexture(int iWidth, int iHeight)
+  {
+    return Device().CreateRenderTexture(iWidth, iHeight);
+  }
+  void UnloadRenderTexture(RenderTexture &oTarget)
+  {
+    if (oTarget)
+      Device().DestroyRenderTexture(oTarget);
+    oTarget = {};
+  }
+  void BeginTextureMode(RenderTexture oTarget)
+  {
+    Device().BeginRenderTexture(oTarget);
+  }
+  void EndTextureMode()
+  {
+    Device().EndRenderTexture();
+  }
+  void ClearBackground(Color oColor)
+  {
+    Device().Clear(oColor);
+  }
+  void SetTextureFilter(Texture oTexture, Filter eFilter)
+  {
+    Device().SetTextureFilter(oTexture, eFilter);
+  }
+  void SetBlendMode(BlendMode eMode)
+  {
+    Device().SetBlendMode(eMode);
+  }
+  Shader LoadShader(const std::string &sVertexSpirv, const std::string &sFragmentSpirv)
+  {
+    return Device().LoadShader(sVertexSpirv, sFragmentSpirv);
+  }
+  void UseShader(Shader oShader)
+  {
+    Device().UseShader(oShader);
+  }
+  void SetUniform(Shader oShader, const char *pName, float fValue)
+  {
+    Device().SetUniform(oShader, pName, fValue);
+  }
+  void SetUniform(Shader oShader, const char *pName, const float *afValues, std::uint32_t uCount)
+  {
+    Device().SetUniform(oShader, pName, afValues, uCount);
+  }
+  void DestroyShader(Shader &oShader)
+  {
+    if (oShader)
+      Device().DestroyShader(oShader);
+    oShader = {};
+  }
+  void SetClipboardText(const char *pText)
+  {
+    Device().SetClipboardText(pText);
+  }
+
+  void EndDrawing()
+  {
+    if (!s_bInitialized || !s_bFrameOpen)
+      return;
+    Device().EndFrame();
+    s_bFrameOpen = false;
+  }
+  bool WindowShouldClose()
+  {
+    return !s_bInitialized || Device().WindowShouldClose();
+  }
+  void PollEvents()
+  {
+    if (s_bInitialized)
+      Device().PollEvents();
+  }
+  void SetTargetFPS(unsigned int uFps)
+  {
+    if (s_bInitialized)
+      Device().SetTargetFPS(uFps);
+  }
+  float GetFrameTime()
+  {
+    return s_bInitialized ? Device().GetFrameTime() : 0.0f;
+  }
   double GetTime()
   {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    return s_bInitialized ? Device().GetTime() : 0.0;
   }
-  int GetScreenWidth() { return 800; }
-  int GetScreenHeight() { return 600; }
-  Vec2 GetMousePosition() { return {}; }
-  int GetMouseX() { return (int)GetMousePosition().x; }
-  int GetMouseY() { return (int)GetMousePosition().y; }
-  bool IsKeyPressed(Key) { return false; }
-  bool IsKeyDown(Key) { return false; }
-  bool IsMouseButtonPressed(MouseButton) { return false; }
-  bool IsMouseButtonDown(MouseButton) { return false; }
-  bool IsMouseButtonReleased(MouseButton) { return false; }
-  int GetCharPressed() { return 0; }
-  const char* GetClipboardText() { return ""; }
-  bool IsWindowReady() { return s_initialized; }
-}
+  int GetScreenWidth()
+  {
+    return s_bInitialized ? Device().GetScreenWidth() : 0;
+  }
+  int GetScreenHeight()
+  {
+    return s_bInitialized ? Device().GetScreenHeight() : 0;
+  }
+  Vec2 GetMousePosition()
+  {
+    return s_bInitialized ? Device().GetMousePosition() : Vec2{};
+  }
+  int GetMouseX()
+  {
+    return (int)GetMousePosition().x;
+  }
+  int GetMouseY()
+  {
+    return (int)GetMousePosition().y;
+  }
+  bool IsKeyPressed(Key eKey)
+  {
+    return s_bInitialized && Device().IsKeyPressed(eKey);
+  }
+  bool IsKeyDown(Key eKey)
+  {
+    return s_bInitialized && Device().IsKeyDown(eKey);
+  }
+  bool IsMouseButtonPressed(MouseButton eButton)
+  {
+    return s_bInitialized && Device().IsMouseButtonPressed(eButton);
+  }
+  bool IsMouseButtonDown(MouseButton eButton)
+  {
+    return s_bInitialized && Device().IsMouseButtonDown(eButton);
+  }
+  bool IsMouseButtonReleased(MouseButton eButton)
+  {
+    return s_bInitialized && Device().IsMouseButtonReleased(eButton);
+  }
+  int GetCharPressed()
+  {
+    return s_bInitialized ? Device().GetCharPressed() : 0;
+  }
+  const char *GetClipboardText()
+  {
+    return s_bInitialized ? Device().GetClipboardText() : "";
+  }
+  bool IsWindowReady()
+  {
+    return s_bInitialized;
+  }
+} // namespace render

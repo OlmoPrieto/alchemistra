@@ -8,7 +8,7 @@ namespace render
 {
   bool WindowShouldClose();
   void PollEvents();
-  void SetTargetFPS(unsigned int fps);
+  void SetTargetFPS(unsigned int uFps);
   float GetFrameTime();
   double GetTime();
   int GetScreenWidth();
@@ -16,12 +16,12 @@ namespace render
   Vec2 GetMousePosition();
   int GetMouseX();
   int GetMouseY();
-  bool IsKeyPressed(Key key);
-  bool IsKeyDown(Key key);
-  bool IsMouseButtonPressed(MouseButton button);
-  bool IsMouseButtonDown(MouseButton button);
-  bool IsMouseButtonReleased(MouseButton button);
+  bool IsKeyPressed(Key eKey);
+  bool IsKeyDown(Key eKey);
+  bool IsMouseButtonPressed(MouseButton eButton);
+  bool IsMouseButtonDown(MouseButton eButton);
+  bool IsMouseButtonReleased(MouseButton eButton);
   int GetCharPressed();
-  const char* GetClipboardText();
+  const char *GetClipboardText();
   bool IsWindowReady();
-}
+} // namespace render

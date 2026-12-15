@@ -1,13 +1,5 @@
-# Windows build
+# Windows Raylib game build
 
-Open `alchemistra.sln` in Visual Studio 2026.
+Open `alchemistra.slnx` in Visual Studio and build the `Debug|x64` configuration. This target builds the game with the original Raylib renderer.
 
-The project keeps the language standard set to C++17 and references the shared project folders with relative paths:
-
-- `../include`
-- `../src`
-- `../assets`
-- `../lib/win/raylib`
-
-Build output is generated under `../build/win/<Configuration>/`.
-The post-build step copies `raylib.dll` and `assets/` next to the executable.
+Run `.\alchemistra.exe --play-raylib` to play. The current project does not build the Vulkan backend; `--play-vulkan` is not available until a separate Vulkan target is added.
