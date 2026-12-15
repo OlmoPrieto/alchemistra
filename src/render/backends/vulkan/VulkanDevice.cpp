@@ -593,14 +593,14 @@ namespace render
 
       void DrawText(const char *text, Vec2 position, float size, Color color) override
       {
-        DrawText(text, position, size, 0.0f, color);
+        DrawText(text, position, size, size / 10.0f, color);
       }
       void DrawText(const char *text, Vec2 position, float size, float spacing, Color color) override
       {
         if (!text || size <= 0)
           return;
         const float scale = size / 8.0f, advance = scale * 6.0f + spacing;
-        float x = position.x, y = position.y;
+        float x = position.x, y = position.y + scale * 0.5f;
         const unsigned char *p = (const unsigned char *)text;
         while (*p)
         {
@@ -628,9 +628,13 @@ namespace render
       }
       Vec2 MeasureText(const char *text, float size) const override
       {
+        return MeasureText(text, size, size / 10.0f);
+      }
+      Vec2 MeasureText(const char *text, float size, float spacing) const override
+      {
         if (!text || size <= 0)
           return {};
-        size_t count = 0, lines = 1, longest = 0, current = 0;
+        size_t lines = 1, longest = 0, current = 0;
         for (const unsigned char *p = (const unsigned char *)text; *p; ++p)
           if ((*p & 0xc0) != 0x80)
           {
@@ -644,7 +648,10 @@ namespace render
               ++current;
           }
         longest = std::max(longest, current);
-        return {longest ? (float)(longest * 6 - 1) * size / 8.0f : 0.0f, (float)lines * size};
+        const float width = longest ? (float)(longest * 6 - 1) * size / 8.0f +
+                                          (longest > 1 ? (float)(longest - 1) * spacing : 0.0f)
+                                    : 0.0f;
+        return {width, (float)lines * size};
       }
 
       Texture CreateTexture(const ImageData &image) override

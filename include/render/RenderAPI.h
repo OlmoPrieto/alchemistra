@@ -172,15 +172,7 @@ namespace render
   }
   inline Vec2 MeasureTextEx(Font, const char *pText, float fSize, float fSpacing)
   {
-    Vec2 v2Measured = Device().MeasureText(pText, fSize);
-    std::size_t uCount = 0;
-    if (pText)
-      for (const unsigned char *pCharacter = reinterpret_cast<const unsigned char *>(pText); *pCharacter; ++pCharacter)
-        if ((*pCharacter & 0xc0) != 0x80)
-          ++uCount;
-    if (uCount > 1)
-      v2Measured.x += fSpacing * (float)(uCount - 1);
-    return v2Measured;
+    return Device().MeasureText(pText, fSize, fSpacing);
   }
   inline int MeasureText(const char *pText, int iSize)
   {

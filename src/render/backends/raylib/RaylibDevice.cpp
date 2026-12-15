@@ -91,9 +91,22 @@ namespace render
       void SetClipboardText(const char *s) override { ::SetClipboardText(s ? s : ""); }
       void DrawRect(Rect r, Color c, float radius, float border) override
       {
-        if (radius > 0) ::DrawRectangleRounded(ToRaylib(r), radius, 8, ToRaylib(c));
-        else ::DrawRectangleRec(ToRaylib(r), ToRaylib(c));
-        if (border > 0) ::DrawRectangleRoundedLinesEx(ToRaylib(r), radius, 8, border, ToRaylib(c));
+        const float minDim = r.width < r.height ? r.width : r.height;
+        float roundness = (radius > 0.0f && minDim > 0.0f) ? (radius / (minDim * 0.5f)) : 0.0f;
+        if (roundness > 1.0f)
+          roundness = 1.0f;
+        if (border > 0.0f)
+        {
+          if (roundness > 0.0f)
+            ::DrawRectangleRoundedLinesEx(ToRaylib(r), roundness, 8, border, ToRaylib(c));
+          else
+            ::DrawRectangleLinesEx(ToRaylib(r), border, ToRaylib(c));
+          return;
+        }
+        if (roundness > 0.0f)
+          ::DrawRectangleRounded(ToRaylib(r), roundness, 8, ToRaylib(c));
+        else
+          ::DrawRectangleRec(ToRaylib(r), ToRaylib(c));
       }
       void DrawLine(Vec2 a, Vec2 b, float t, Color c) override
       {
@@ -109,9 +122,18 @@ namespace render
       {
         ::DrawText(s ? s : "", (int)p.x, (int)p.y, (int)z, ToRaylib(c));
       }
+      void DrawText(const char *s, Vec2 p, float z, float spacing, Color c) override
+      {
+        ::DrawTextEx(::GetFontDefault(), s ? s : "", ToRaylib(p), z, spacing, ToRaylib(c));
+      }
       Vec2 MeasureText(const char *s, float z) const override
       {
-        ::Vector2 v = ::MeasureTextEx(::GetFontDefault(), s ? s : "", z, 0); return {v.x, v.y};
+        return MeasureText(s, z, z / 10.0f);
+      }
+      Vec2 MeasureText(const char *s, float z, float spacing) const override
+      {
+        ::Vector2 v = ::MeasureTextEx(::GetFontDefault(), s ? s : "", z, spacing);
+        return {v.x, v.y};
       }
       Texture CreateTexture(const ImageData &img) override
       {

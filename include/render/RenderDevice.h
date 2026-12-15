@@ -93,6 +93,19 @@ namespace render
       DrawText(pText, v2Position, fSize, oColor);
     }
     virtual Vec2 MeasureText(const char *pText, float fSize) const = 0;
+    virtual Vec2 MeasureText(const char *pText, float fSize, float fSpacing) const
+    {
+      Vec2 v2Measured = MeasureText(pText, fSize);
+      std::size_t uCount = 0;
+      if (pText)
+        for (const unsigned char *pCharacter = reinterpret_cast<const unsigned char *>(pText); *pCharacter;
+             ++pCharacter)
+          if ((*pCharacter & 0xc0) != 0x80)
+            ++uCount;
+      if (uCount > 1)
+        v2Measured.x += fSpacing * (float)(uCount - 1);
+      return v2Measured;
+    }
     // Returned resource handles are owned by the backend until their matching destroy call or Shutdown.
     virtual Texture CreateTexture(const ImageData &oImage) = 0;
     virtual RenderTexture CreateRenderTexture(int, int)
