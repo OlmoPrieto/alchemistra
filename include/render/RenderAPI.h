@@ -12,9 +12,13 @@ namespace render
 {
   // Selects and initializes the process-wide backend; Initialize replaces any previously active device.
   bool Initialize(const WindowDesc &oWindowDesc, Backend eBackend = Backend::Vulkan);
+  void SelectBackend(Backend eBackend);
+  Backend GetSelectedBackend();
+  bool InitializeSelected(const WindowDesc &oWindowDesc);
   inline void InitWindow(int iWidth, int iHeight, const char *pTitle)
   {
-    Initialize({iWidth, iHeight, pTitle, true, false}, Backend::Vulkan);
+    WindowDesc oDesc{iWidth, iHeight, pTitle, true, false, true};
+    InitializeSelected(oDesc);
   }
   void Shutdown();
   inline void CloseWindow()

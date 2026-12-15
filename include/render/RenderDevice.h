@@ -138,6 +138,7 @@ namespace render
   };
 
   std::unique_ptr<IRenderDevice> CreateVulkanDevice();
+  std::unique_ptr<IRenderDevice> CreateRaylibDevice();
   std::unique_ptr<IRenderDevice> CreateMetalDevice();
   std::unique_ptr<IRenderDevice> CreateHeadlessDevice();
   IRenderDevice &Device();

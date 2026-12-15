@@ -1,6 +1,6 @@
 #pragma once
 
-#include "raylib/raylib.h"
+#include "render/GameCompat.h"
 #include "base/types.h"
 #include "base/maths.h"
 #include "game/game.h"

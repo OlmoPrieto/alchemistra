@@ -125,6 +125,7 @@ namespace render
     struct ShaderResource
     {
       std::array<VkPipeline, 3> pipelines{};
+      std::array<VkPipeline, 3> targetPipelines{};
       std::array<float, 28> uniforms{};
     };
 
@@ -234,6 +235,9 @@ namespace render
           if (m_triangleLayout)
             vkDestroyPipelineLayout(m_device, m_triangleLayout, nullptr);
           for (auto pipeline : m_pipelines)
+            if (pipeline)
+              vkDestroyPipeline(m_device, pipeline, nullptr);
+          for (auto pipeline : m_targetPipelines)
             if (pipeline)
               vkDestroyPipeline(m_device, pipeline, nullptr);
           if (m_pipelineLayout)
@@ -427,15 +431,15 @@ namespace render
       {
         int w = 0, h = 0;
         if (m_window)
-          glfwGetFramebufferSize(m_window, &w, &h);
-        return w;
+          glfwGetWindowSize(m_window, &w, &h);
+        return w > 0 ? w : m_windowDesc.width;
       }
       int GetScreenHeight() const override
       {
         int w = 0, h = 0;
         if (m_window)
-          glfwGetFramebufferSize(m_window, &w, &h);
-        return h;
+          glfwGetWindowSize(m_window, &w, &h);
+        return h > 0 ? h : m_windowDesc.height;
       }
       Vec2 GetMousePosition() const override
       {
@@ -766,7 +770,7 @@ namespace render
         Check(vkBeginCommandBuffer(m_renderTargetCommand, &begin), "vkBeginCommandBuffer render texture");
         m_activeCommand = m_renderTargetCommand;
         m_targetExtent = {(uint32_t)it->second.width, (uint32_t)it->second.height};
-        m_targetFlip = true;
+        m_targetFlip = false;
         m_activeRenderTarget = target.texture.id;
         m_renderTargetRecording = true;
         m_recording = true;
@@ -862,8 +866,12 @@ namespace render
         try
         {
           for (int i = 0; i < 3; ++i)
+          {
             shader.pipelines[i] = CreateGraphicsPipeline(vertexSpirv, fragmentSpirv, m_screenRenderPass,
                                                          m_pipelineLayout, true, (BlendMode)i);
+            shader.targetPipelines[i] = CreateGraphicsPipeline(vertexSpirv, fragmentSpirv, m_targetRenderPass,
+                                                               m_pipelineLayout, true, (BlendMode)i);
+          }
           uint64_t id = ++m_nextShader;
           m_shaders.emplace(id, shader);
           return {id};
@@ -935,6 +943,7 @@ namespace render
       VkDescriptorPool m_descriptorPool = VK_NULL_HANDLE;
       VkPipelineLayout m_pipelineLayout = VK_NULL_HANDLE, m_triangleLayout = VK_NULL_HANDLE;
       std::array<VkPipeline, 3> m_pipelines{};
+      std::array<VkPipeline, 3> m_targetPipelines{};
       VkPipeline m_trianglePipeline = VK_NULL_HANDLE;
       VkCommandPool m_commandPool = VK_NULL_HANDLE;
       VkCommandBuffer m_commands[kFrames]{}, m_activeCommand = VK_NULL_HANDLE;
@@ -1291,6 +1300,18 @@ namespace render
         VkSurfaceCapabilitiesKHR caps{};
         Check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(m_physical, m_surface, &caps),
               "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
+        uint32_t presentModeCount = 0;
+        Check(vkGetPhysicalDeviceSurfacePresentModesKHR(m_physical, m_surface, &presentModeCount, nullptr),
+              "vkGetPhysicalDeviceSurfacePresentModesKHR count");
+        std::vector<VkPresentModeKHR> presentModes(presentModeCount);
+        Check(vkGetPhysicalDeviceSurfacePresentModesKHR(m_physical, m_surface, &presentModeCount,
+                                                        presentModes.data()),
+              "vkGetPhysicalDeviceSurfacePresentModesKHR list");
+        const VkPresentModeKHR presentMode = !m_windowDesc.vsync &&
+                                                    std::find(presentModes.begin(), presentModes.end(),
+                                                              VK_PRESENT_MODE_IMMEDIATE_KHR) != presentModes.end()
+                                                ? VK_PRESENT_MODE_IMMEDIATE_KHR
+                                                : VK_PRESENT_MODE_FIFO_KHR;
         uint32_t count = 0;
         Check(vkGetPhysicalDeviceSurfaceFormatsKHR(m_physical, m_surface, &count, nullptr),
               "vkGetPhysicalDeviceSurfaceFormatsKHR count");
@@ -1329,7 +1350,7 @@ namespace render
         info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
         info.preTransform = caps.currentTransform;
         info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-        info.presentMode = VK_PRESENT_MODE_FIFO_KHR;
+        info.presentMode = presentMode;
         info.clipped = VK_TRUE;
         uint32_t familyIds[] = {m_families.graphics, m_families.present};
         if (familyIds[0] != familyIds[1])
@@ -1380,32 +1401,26 @@ namespace render
         sub.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
         sub.colorAttachmentCount = 1;
         sub.pColorAttachments = &ref;
-        const bool bIsSampledTarget = finalLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         VkSubpassDependency aDependencies[2]{};
         aDependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
         aDependencies[0].dstSubpass = 0;
-        aDependencies[0].srcStageMask =
-            bIsSampledTarget ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        aDependencies[0].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
         aDependencies[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        aDependencies[0].srcAccessMask = bIsSampledTarget ? VK_ACCESS_SHADER_READ_BIT : 0;
+        aDependencies[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
         aDependencies[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        uint32_t uDependencyCount = 1;
-        if (bIsSampledTarget)
-        {
-          aDependencies[1].srcSubpass = 0;
-          aDependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
-          aDependencies[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-          aDependencies[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
-          aDependencies[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-          aDependencies[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-          uDependencyCount = 2;
-        }
+        aDependencies[1].srcSubpass = 0;
+        aDependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+        aDependencies[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        aDependencies[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+        aDependencies[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        aDependencies[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
         VkRenderPassCreateInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
         info.attachmentCount = 1;
         info.pAttachments = &color;
         info.subpassCount = 1;
         info.pSubpasses = &sub;
-        info.dependencyCount = uDependencyCount;
+        info.dependencyCount = 2;
         info.pDependencies = aDependencies;
         VkRenderPass pass;
         Check(vkCreateRenderPass(m_device, &info, nullptr, &pass), "vkCreateRenderPass");
@@ -1552,8 +1567,12 @@ namespace render
         Check(vkCreatePipelineLayout(m_device, &triangle, nullptr, &m_triangleLayout),
               "vkCreatePipelineLayout triangle");
         for (int i = 0; i < 3; ++i)
+        {
           m_pipelines[i] = CreateGraphicsPipeline("shaders/sprite.vert.spv", "shaders/sprite.frag.spv",
                                                   m_screenRenderPass, m_pipelineLayout, true, (BlendMode)i);
+          m_targetPipelines[i] = CreateGraphicsPipeline("shaders/sprite.vert.spv", "shaders/sprite.frag.spv",
+                                                        m_targetRenderPass, m_pipelineLayout, true, (BlendMode)i);
+        }
         m_trianglePipeline = CreateGraphicsPipeline("shaders/triangle.vert.spv", "shaders/triangle.frag.spv",
                                                     m_screenRenderPass, m_triangleLayout, false, BlendMode::Opaque);
       }
@@ -1627,13 +1646,42 @@ namespace render
         info.pClearValues = &value;
         vkCmdBeginRenderPass(m_activeCommand, &info, VK_SUBPASS_CONTENTS_INLINE);
       }
+      void GetLogicalExtent(float &outWidth, float &outHeight) const
+      {
+        outWidth = (float)m_targetExtent.width;
+        outHeight = (float)m_targetExtent.height;
+        if (!m_renderTargetRecording && m_window)
+        {
+          int windowWidth = 0, windowHeight = 0;
+          glfwGetWindowSize(m_window, &windowWidth, &windowHeight);
+          if (windowWidth > 0 && windowHeight > 0)
+          {
+            outWidth = (float)windowWidth;
+            outHeight = (float)windowHeight;
+          }
+        }
+      }
       void SetViewportAndScissor()
       {
-        // The target extent is in framebuffer pixels and also bounds the top-left-origin clip rectangle.
+        // The target extent is in framebuffer pixels; logical scissor rects scale to framebuffer pixels on HiDPI.
         VkViewport vp{0, 0, (float)m_targetExtent.width, (float)m_targetExtent.height, 0, 1};
         vkCmdSetViewport(m_activeCommand, 0, 1, &vp);
         Rect r = m_scissors.empty() ? Rect{0, 0, (float)m_targetExtent.width, (float)m_targetExtent.height}
                                     : m_scissors.back();
+        if (!m_scissors.empty())
+        {
+          float logicalWidth = 0.0f, logicalHeight = 0.0f;
+          GetLogicalExtent(logicalWidth, logicalHeight);
+          if (logicalWidth > 0.0f && logicalHeight > 0.0f)
+          {
+            const float scaleX = (float)m_targetExtent.width / logicalWidth;
+            const float scaleY = (float)m_targetExtent.height / logicalHeight;
+            r.x *= scaleX;
+            r.y *= scaleY;
+            r.width *= scaleX;
+            r.height *= scaleY;
+          }
+        }
         const float rightEdge = r.x + r.width;
         const float bottomEdge = r.y + r.height;
         if (!std::isfinite(r.x) || !std::isfinite(r.y) || !std::isfinite(rightEdge) ||
@@ -1659,12 +1707,14 @@ namespace render
           ti = m_textures.find(m_whiteTexture.id);
         if (ti == m_textures.end())
           return;
-        VkPipeline pipeline = m_pipelines[(int)m_blendMode];
+        VkPipeline pipeline = m_renderTargetRecording ? m_targetPipelines[(int)m_blendMode]
+                                                       : m_pipelines[(int)m_blendMode];
         VkPipelineLayout layout = m_pipelineLayout;
         auto si = m_shaders.find(m_activeShader);
         if (m_activeShader && si != m_shaders.end())
         {
-          pipeline = si->second.pipelines[(int)m_blendMode];
+          pipeline = m_renderTargetRecording ? si->second.targetPipelines[(int)m_blendMode]
+                                             : si->second.pipelines[(int)m_blendMode];
           uniforms = si->second.uniforms.data();
         }
         vkCmdBindPipeline(m_activeCommand, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
@@ -1672,8 +1722,7 @@ namespace render
         vkCmdBindDescriptorSets(m_activeCommand, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &descriptor, 0,
                                 nullptr);
         PushData push{};
-        push.width = (float)m_targetExtent.width;
-        push.height = (float)m_targetExtent.height;
+        GetLogicalExtent(push.width, push.height);
         push.renderTargetFlip = m_targetFlip ? 1.0f : 0.0f;
         push.time = (float)GetTime();
         if (uniforms)
@@ -1903,6 +1952,9 @@ namespace render
         for (auto p : r.pipelines)
           if (p)
             vkDestroyPipeline(m_device, p, nullptr);
+        for (auto p : r.targetPipelines)
+          if (p)
+            vkDestroyPipeline(m_device, p, nullptr);
         r = {};
       }
       bool RecreateSwapchain()
@@ -1932,6 +1984,10 @@ namespace render
           if (p)
             vkDestroyPipeline(m_device, p, nullptr);
         m_pipelines = {};
+        for (auto p : m_targetPipelines)
+          if (p)
+            vkDestroyPipeline(m_device, p, nullptr);
+        m_targetPipelines = {};
         if (m_trianglePipeline)
           vkDestroyPipeline(m_device, m_trianglePipeline, nullptr);
         m_trianglePipeline = VK_NULL_HANDLE;

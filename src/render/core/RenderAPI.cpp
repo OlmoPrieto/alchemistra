@@ -9,6 +9,22 @@ namespace render
     // Tracks facade lifecycle separately from device ownership and prevents nested frame submission.
     bool s_bInitialized = false;
     bool s_bFrameOpen = false;
+    Backend s_eSelectedBackend = Backend::Vulkan;
+  }
+
+  void SelectBackend(Backend eBackend)
+  {
+    s_eSelectedBackend = eBackend;
+  }
+
+  Backend GetSelectedBackend()
+  {
+    return s_eSelectedBackend;
+  }
+
+  bool InitializeSelected(const WindowDesc &oWindowDesc)
+  {
+    return Initialize(oWindowDesc, s_eSelectedBackend);
   }
 
   bool Initialize(const WindowDesc &oWindowDesc, Backend eBackend)
@@ -18,6 +34,9 @@ namespace render
     std::unique_ptr<IRenderDevice> spDevice;
     switch (eBackend)
     {
+    case Backend::Raylib:
+      spDevice = CreateRaylibDevice();
+      break;
     case Backend::Vulkan:
       spDevice = CreateVulkanDevice();
       break;

@@ -6,7 +6,7 @@
 
 #include "base/types.h"
 #include "base/maths.h"
-#include "raylib/raylib.h"
+#include "render/GameCompat.h"
 
 class CGameManager;
 

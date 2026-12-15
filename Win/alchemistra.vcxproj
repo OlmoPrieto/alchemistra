@@ -18,6 +18,8 @@
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
   <PropertyGroup>
+    <VulkanSdkDir Condition="'$(VULKAN_SDK)' != ''">$(VULKAN_SDK)</VulkanSdkDir>
+    <VulkanSdkDir Condition="'$(VulkanSdkDir)' == ''">C:\VulkanSDK\1.4.363.1</VulkanSdkDir>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
@@ -61,21 +63,29 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>_DEBUG;_CONSOLE;_CRT_SECURE_NO_WARNINGS;PLATFORM_DESKTOP;_WINSOCK_DEPRECATED_NO_WARNINGS;WIN32_LEAN_AND_MEAN;_GLFW_USE_CONFIG_H
  ;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>..\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <ForcedIncludeFiles>..\include\raylib\raylib.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
+      <AdditionalIncludeDirectories>..\include;..\dependencies\glfw\include;$(VulkanSdkDir)\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp17</LanguageStandard>
       <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
-      <AdditionalLibraryDirectories>..\lib\win\raylib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>raylib.lib;winmm.lib;gdi32.lib;opengl32.lib;user32.lib;shell32.lib;ws2_32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>..\lib\win\raylib;$(VulkanSdkDir)\Lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>raylibdll.lib;vulkan-1.lib;winmm.lib;gdi32.lib;opengl32.lib;user32.lib;shell32.lib;ws2_32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <PostBuildEvent>
-      <Command>xcopy /Y /E /I "$(SolutionDir)..\assets" "$(OutDir)assets"</Command>
+      <Command>xcopy /Y /E /I "$(SolutionDir)..\assets" "$(OutDir)assets"
+copy /Y "$(SolutionDir)..\lib\win\raylib\raylib.dll" "$(OutDir)raylib.dll"</Command>
     </PostBuildEvent>
     <PreBuildEvent>
-      <Command></Command>
+      <Command>if not exist "$(OutDir)shaders" mkdir "$(OutDir)shaders"
+"$(VulkanSdkDir)\Bin\glslc.exe" "$(SolutionDir)..\assets\shaders\triangle.vert" -o "$(OutDir)shaders\triangle.vert.spv"
+if errorlevel 1 exit /b 1
+"$(VulkanSdkDir)\Bin\glslc.exe" "$(SolutionDir)..\assets\shaders\triangle.frag" -o "$(OutDir)shaders\triangle.frag.spv"
+if errorlevel 1 exit /b 1
+"$(VulkanSdkDir)\Bin\glslc.exe" "$(SolutionDir)..\assets\shaders\sprite.vert" -o "$(OutDir)shaders\sprite.vert.spv"
+if errorlevel 1 exit /b 1
+"$(VulkanSdkDir)\Bin\glslc.exe" "$(SolutionDir)..\assets\shaders\sprite.frag" -o "$(OutDir)shaders\sprite.frag.spv"
+if errorlevel 1 exit /b 1</Command>
     </PreBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -84,9 +94,8 @@
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>NDEBUG;_CONSOLE;_CRT_SECURE_NO_WARNINGS;PLATFORM_DESKTOP;_GLFW_USE_CONFIG_H;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>..\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <ForcedIncludeFiles>..\include\raylib\raylib.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
+      <PreprocessorDefinitions>NDEBUG;_CONSOLE;_CRT_SECURE_NO_WARNINGS;_WINSOCK_DEPRECATED_NO_WARNINGS;PLATFORM_DESKTOP;_GLFW_USE_CONFIG_H;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>..\include;..\dependencies\glfw\include;$(VulkanSdkDir)\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp17</LanguageStandard>
       <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
     </ClCompile>
@@ -94,14 +103,23 @@
       <SubSystem>Console</SubSystem>
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
-      <AdditionalLibraryDirectories>..\lib\win\raylib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>raylib.lib;winmm.lib;gdi32.lib;opengl32.lib;user32.lib;shell32.lib;ws2_32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>..\lib\win\raylib;$(VulkanSdkDir)\Lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>raylibdll.lib;vulkan-1.lib;winmm.lib;gdi32.lib;opengl32.lib;user32.lib;shell32.lib;ws2_32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <PostBuildEvent>
-      <Command>xcopy /Y /E /I "$(SolutionDir)..\assets" "$(OutDir)assets"</Command>
+      <Command>xcopy /Y /E /I "$(SolutionDir)..\assets" "$(OutDir)assets"
+copy /Y "$(SolutionDir)..\lib\win\raylib\raylib.dll" "$(OutDir)raylib.dll"</Command>
     </PostBuildEvent>
     <PreBuildEvent>
-      <Command></Command>
+      <Command>if not exist "$(OutDir)shaders" mkdir "$(OutDir)shaders"
+"$(VulkanSdkDir)\Bin\glslc.exe" "$(SolutionDir)..\assets\shaders\triangle.vert" -o "$(OutDir)shaders\triangle.vert.spv"
+if errorlevel 1 exit /b 1
+"$(VulkanSdkDir)\Bin\glslc.exe" "$(SolutionDir)..\assets\shaders\triangle.frag" -o "$(OutDir)shaders\triangle.frag.spv"
+if errorlevel 1 exit /b 1
+"$(VulkanSdkDir)\Bin\glslc.exe" "$(SolutionDir)..\assets\shaders\sprite.vert" -o "$(OutDir)shaders\sprite.vert.spv"
+if errorlevel 1 exit /b 1
+"$(VulkanSdkDir)\Bin\glslc.exe" "$(SolutionDir)..\assets\shaders\sprite.frag" -o "$(OutDir)shaders\sprite.frag.spv"
+if errorlevel 1 exit /b 1</Command>
     </PreBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -121,6 +139,25 @@
     <ClCompile Include="..\src\game\potions_scene.cpp" />
     <ClCompile Include="..\src\game\scene.cpp" />
     <ClCompile Include="..\src\ui\UI.cpp" />
+    <ClCompile Include="..\src\render\core\RenderAPI.cpp" />
+    <ClCompile Include="..\src\render\core\RenderDevice.cpp" />
+    <ClCompile Include="..\src\render\core\Texture.cpp" />
+    <ClCompile Include="..\src\render\backends\vulkan\VulkanDevice.cpp" />
+    <ClCompile Include="..\src\render\backends\raylib\RaylibDevice.cpp" />
+    <ClCompile Include="..\src\render\backends\headless\HeadlessDevice.cpp" />
+    <ClCompile Include="..\src\render\backends\metal\MetalDevice.cpp" />
+    <ClCompile Include="..\dependencies\glfw\src\context.c"><ForcedIncludeFiles /></ClCompile>
+    <ClCompile Include="..\dependencies\glfw\src\init.c"><ForcedIncludeFiles /></ClCompile>
+    <ClCompile Include="..\dependencies\glfw\src\input.c"><ForcedIncludeFiles /></ClCompile>
+    <ClCompile Include="..\dependencies\glfw\src\monitor.c"><ForcedIncludeFiles /></ClCompile>
+    <ClCompile Include="..\dependencies\glfw\src\window.c"><ForcedIncludeFiles /></ClCompile>
+    <ClCompile Include="..\dependencies\glfw\src\win32_init.c"><ForcedIncludeFiles /></ClCompile>
+    <ClCompile Include="..\dependencies\glfw\src\win32_monitor.c"><ForcedIncludeFiles /></ClCompile>
+    <ClCompile Include="..\dependencies\glfw\src\win32_time.c"><ForcedIncludeFiles /></ClCompile>
+    <ClCompile Include="..\dependencies\glfw\src\win32_tls.c"><ForcedIncludeFiles /></ClCompile>
+    <ClCompile Include="..\dependencies\glfw\src\win32_window.c"><ForcedIncludeFiles /></ClCompile>
+    <ClCompile Include="..\dependencies\glfw\src\winmm_joystick.c"><ForcedIncludeFiles /></ClCompile>
+    <ClCompile Include="..\dependencies\glfw\src\wgl_context.c"><ForcedIncludeFiles /></ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\include\base\maths.h" />

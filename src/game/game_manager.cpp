@@ -39,7 +39,9 @@ CGameManager::~CGameManager()
 
 void CGameManager::Init()
 {
-  InitWindow(CGameManager::sm_uVirtualWindowWidth, CGameManager::sm_uVirtualWindowHeight, "alchemistra");
+  InitWindow((int)sm_uVirtualWindowWidth, (int)sm_uVirtualWindowHeight, "alchemistra");
+  if (!IsWindowReady())
+    return;
   SetTargetFPS(60);
 
   m_oRenderTarget = LoadRenderTexture(CGameManager::sm_uWindowWidth, CGameManager::sm_uWindowHeight);
@@ -81,20 +83,29 @@ void CGameManager::Init()
 
 void CGameManager::Destroy()
 {
-  // TODO: destroy scenes?
-
   if (m_aoScenes[0] != nullptr)
   {
     delete m_aoScenes[0];
+    m_aoScenes[0] = nullptr;
   }
   if (m_aoScenes[1] != nullptr)
   {
     delete m_aoScenes[1];
+    m_aoScenes[1] = nullptr;
   }
-
-  if (m_bWantClose)
+  if (m_aoScenes[2] != nullptr)
   {
-    CloseWindow();
+    delete m_aoScenes[2];
+    m_aoScenes[2] = nullptr;
+  }
+  if (IsWindowReady())
+  {
+    UnloadRenderTexture(m_oRenderTarget);
+    m_spTriangle.reset();
+    m_spSquare.reset();
+    m_spPentagon.reset();
+    m_spCircle.reset();
+    m_spPotion.reset();
   }
 }
 
@@ -133,11 +144,15 @@ void CGameManager::Draw()
 
   // --------------
 
-  BeginDrawing();
+  if (!BeginDrawing())
+    return;
   ClearBackground(BLACK);
 
-  // Flip texture on Y axis (raylib draws render textures inverted by default)
-  Rectangle oSourceRect = { 0.0f, 0.0f, (float)m_oRenderTarget.texture.width, -(float)m_oRenderTarget.texture.height };
+  // Raylib render textures use a bottom-up OpenGL origin, whereas Vulkan/Metal are top-down.
+  const bool bFlipRenderTarget = render::GetSelectedBackend() == render::Backend::Raylib;
+  Rectangle oSourceRect = { 0.0f, 0.0f, (float)m_oRenderTarget.texture.width,
+                            bFlipRenderTarget ? -(float)m_oRenderTarget.texture.height
+                                              : (float)m_oRenderTarget.texture.height };
 
   // DestRect size will be the total size of the current physical window
   Rectangle oDestRect = { 0.0f, 0.0f, (float)GetScreenWidth(), (float)GetScreenHeight() };

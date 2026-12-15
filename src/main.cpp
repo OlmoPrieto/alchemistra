@@ -1,4 +1,5 @@
 #include "game/game_manager.h"
+#include "render/RenderAPI.h"
 
 #include <cstring>
 #include <filesystem>
@@ -20,17 +21,22 @@ namespace
     SetProjectWorkingDirectory();
     CGameManager &oGameManager = CGameManager::GetInstance();
     oGameManager.Init();
+    if (!IsWindowReady())
+      return 1;
     while (!oGameManager.WantClose() && !WindowShouldClose())
+    {
+      render::PollEvents();
       oGameManager.Loop();
+    }
     oGameManager.Destroy();
+    render::Shutdown();
     return 0;
   }
 }
 
 int main(int argc, char **argv)
 {
-  if (argc > 1 && (std::strcmp(argv[1], "--play-raylib") == 0 ||
-                   std::strcmp(argv[1], "--play-vulkan") == 0))
-    return RunGame();
+  const bool bVulkan = argc > 1 && std::strcmp(argv[1], "--play-vulkan") == 0;
+  render::SelectBackend(bVulkan ? render::Backend::Vulkan : render::Backend::Raylib);
   return RunGame();
 }

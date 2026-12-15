@@ -1,5 +1,5 @@
-# Windows Raylib game build
+# Windows game build
 
-Open `alchemistra.slnx` in Visual Studio and build the `Debug|x64` configuration. This target builds the game with the original Raylib renderer.
+Open `alchemistra.slnx` in Visual Studio and build the `Debug|x64` configuration. The project includes Raylib and Vulkan render backends, plus the required Vulkan shaders and GLFW sources.
 
-Run `.\alchemistra.exe --play-raylib` to play. The current project does not build the Vulkan backend; `--play-vulkan` is not available until a separate Vulkan target is added.
+Run `.\alchemistra.exe --play-raylib` for Raylib or `.\alchemistra.exe --play-vulkan` for Vulkan. Set `VULKAN_SDK` if the SDK is installed outside the project file's default path. Raylib's DLL is copied beside the executable after building.

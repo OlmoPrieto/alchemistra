@@ -44,7 +44,7 @@ CGame::CGame()
 
 CGame::~CGame()
 {
-  if (m_spBackground && m_spBackground.use_count() == 0)
+  if (m_spBackground && m_spBackground.use_count() == 1)
   {
     UnloadTexture(*m_spBackground.get());
   }

@@ -1,6 +1,6 @@
 #include "game/scene.h"
 
-#include "raylib/raylib.h"
+#include "render/GameCompat.h"
 
 // ------------------------
 

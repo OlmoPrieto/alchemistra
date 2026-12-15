@@ -62,11 +62,13 @@ namespace render
     const char *title = "alchemistra";
     bool resizable = true;
     bool validation = false;
+    bool vsync = true;
   };
 
   enum class Backend : std::uint8_t
   {
     Vulkan,
+    Raylib,
     Metal,
     Headless
   };
