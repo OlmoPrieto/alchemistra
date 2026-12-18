@@ -37,8 +37,9 @@
 
 ## Other backends
 
+- `src/render/backends/metal/MetalDevice.mm` implements the native macOS Metal + Cocoa backend with feature parity against `VulkanDevice` (see `src/render/METAL_BACKEND.md`). `MetalDevice.cpp` returns `nullptr` on non-Apple platforms.
+- `src/render/backends/raylib/RaylibDevice.cpp` wraps Raylib behind `IRenderDevice` as a reference and compatibility backend.
 - `src/render/backends/headless/HeadlessDevice.cpp` is a no-op device for running code without a window; it provides lightweight fake texture IDs and approximate text measurement.
-- `src/render/backends/metal/MetalDevice.cpp` currently returns no device, so selecting `Backend::Metal` cannot initialize a renderer yet.
 
 ## Ownership notes
 

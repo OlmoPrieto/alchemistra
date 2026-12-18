@@ -1,10 +1,14 @@
+#ifndef __APPLE__
+
 #include "render/RenderDevice.h"
 
 namespace render
 {
-  // Metal is a reserved backend entry point; implementation is pending, so selection fails initialization.
+  // Metal is only available on Apple platforms; on other platforms MetalDevice.mm is not compiled.
   std::unique_ptr<IRenderDevice> CreateMetalDevice()
   {
     return nullptr;
   }
 } // namespace render
+
+#endif // !__APPLE__

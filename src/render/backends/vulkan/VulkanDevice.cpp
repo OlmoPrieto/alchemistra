@@ -3,11 +3,8 @@
 #define GLFW_EXPOSE_NATIVE_WIN32
 #define GLFW_EXPOSE_NATIVE_WGL // Required by bundled GLFW 3.1.1 glfw3native.h even when using GLFW_NO_API.
 #define VK_USE_PLATFORM_WIN32_KHR
-#endif
 #include <GLFW/glfw3.h>
-#ifdef _WIN32
 #include <GLFW/glfw3native.h>
-#endif
 #ifdef DrawText
 #undef DrawText
 #endif
@@ -2348,3 +2345,16 @@ namespace render
     return std::make_unique<CVulkanDevice>();
   }
 } // namespace render
+#else
+
+#include "render/RenderDevice.h"
+
+namespace render
+{
+  std::unique_ptr<IRenderDevice> CreateVulkanDevice()
+  {
+    return nullptr;
+  }
+} // namespace render
+
+#endif // _WIN32
