@@ -4,6 +4,10 @@
 
 #include <string>
 
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+
 #ifdef __ANDROID__
 struct android_app;
 #endif
@@ -31,5 +35,9 @@ namespace render
 #ifdef __ANDROID__
   void SetAndroidApp(::android_app *pApp);
   ::android_app *GetAndroidApp();
+#endif
+#if defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+  void SetIOSMetalView(void *pView);
+  void *GetIOSMetalView();
 #endif
 } // namespace render

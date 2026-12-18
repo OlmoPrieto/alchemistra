@@ -74,6 +74,8 @@ namespace render
         const std::filesystem::path oExeDir = std::filesystem::path(sExecutable.c_str()).parent_path();
         if (ReadFileStream(oExeDir / sPath, vctOutBytes))
           return true;
+        if (ReadFileStream(oExeDir.parent_path() / "Resources" / sPath, vctOutBytes))
+          return true;
       }
     }
 #endif

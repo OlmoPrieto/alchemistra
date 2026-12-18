@@ -1,12 +1,18 @@
 #ifdef __APPLE__
 
+#include <TargetConditionals.h>
+#if TARGET_OS_IPHONE
+#import <UIKit/UIKit.h>
+#else
 #import <Cocoa/Cocoa.h>
+#endif
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 #include <dispatch/dispatch.h>
-#include <mach-o/dyld.h>
 
 #include "render/RenderDevice.h"
+#include "render/Texture.h"
+#include "render/Window.h"
 #include "../../core/DefaultFont.h"
 
 #include <algorithm>
@@ -18,8 +24,6 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
-#include <filesystem>
-#include <fstream>
 #include <initializer_list>
 #include <iostream>
 #include <limits>
@@ -34,13 +38,16 @@
 #define ALCHEMISTRA_RELEASE(obj) ((void)(obj))
 #define ALCHEMISTRA_DISPATCH_RELEASE(obj) ((void)(obj))
 #define ALCHEMISTRA_BRIDGE_VOID(obj) ((__bridge void *)(obj))
+#define ALCHEMISTRA_BRIDGE_OBJ(type, ptr) ((__bridge type)(ptr))
 #else
 #define ALCHEMISTRA_RETAIN(obj) [(obj) retain]
 #define ALCHEMISTRA_RELEASE(obj) [(obj) release]
 #define ALCHEMISTRA_DISPATCH_RELEASE(obj) dispatch_release(obj)
 #define ALCHEMISTRA_BRIDGE_VOID(obj) ((void *)(obj))
+#define ALCHEMISTRA_BRIDGE_OBJ(type, ptr) ((type)(ptr))
 #endif
 
+#if !TARGET_OS_IPHONE
 @interface AlchemistraMetalView : NSView
 @property(nonatomic, readonly) CAMetalLayer *metalLayer;
 - (void)updateDrawableSize;
@@ -147,6 +154,7 @@
 }
 
 @end
+#endif // !TARGET_OS_IPHONE
 
 namespace render
 {
@@ -242,30 +250,12 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
 
     bool TryReadFileBytes(const std::string &sPath, std::vector<char> &vctOutBytes)
     {
-      std::ifstream oFile(sPath, std::ios::binary | std::ios::ate);
-      if (!oFile)
-      {
-        uint32_t uSize = 0;
-        _NSGetExecutablePath(nullptr, &uSize);
-        if (uSize > 0)
-        {
-          std::string sExePath(uSize, '\0');
-          if (_NSGetExecutablePath(sExePath.data(), &uSize) == 0)
-          {
-            const std::filesystem::path oExeDir = std::filesystem::path(sExePath.c_str()).parent_path();
-            oFile.open(oExeDir / sPath, std::ios::binary | std::ios::ate);
-          }
-        }
-      }
-      if (!oFile)
+      std::vector<std::uint8_t> vctBytes;
+      if (!ReadAssetBytes(sPath, vctBytes) || vctBytes.empty())
         return false;
-      const auto iSize = oFile.tellg();
-      if (iSize <= 0)
-        return false;
-      vctOutBytes.resize((size_t)iSize);
-      oFile.seekg(0);
-      oFile.read(vctOutBytes.data(), (std::streamsize)vctOutBytes.size());
-      return static_cast<bool>(oFile);
+      vctOutBytes.resize(vctBytes.size());
+      std::memcpy(vctOutBytes.data(), vctBytes.data(), vctBytes.size());
+      return true;
     }
 
     struct Vertex
@@ -322,6 +312,15 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             m_oWindowDesc = oDesc;
             m_bShouldClose = false;
 
+#if TARGET_OS_IPHONE
+            void *pHostView = GetIOSMetalView();
+            if (!pHostView)
+              throw std::runtime_error("iOS Metal host UIView was not registered before Metal initialization");
+            m_pMetalView = ALCHEMISTRA_RETAIN(ALCHEMISTRA_BRIDGE_OBJ(UIView *, pHostView));
+            if (![m_pMetalView.layer isKindOfClass:[CAMetalLayer class]])
+              throw std::runtime_error("iOS Metal host UIView is not backed by CAMetalLayer");
+            m_pMetalLayer = (CAMetalLayer *)m_pMetalView.layer;
+#else
             [NSApplication sharedApplication];
             [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
 
@@ -351,6 +350,8 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
 
             m_pWindowDelegate = [[AlchemistraWindowDelegate alloc] initWithCloseFlag:&m_bShouldClose view:m_pMetalView];
             [m_pWindow setDelegate:m_pWindowDelegate];
+            m_pMetalLayer = m_pMetalView.metalLayer;
+#endif
 
             m_pDevice = MTLCreateSystemDefaultDevice();
             if (!m_pDevice)
@@ -360,13 +361,15 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             if (!m_pCommandQueue)
               throw std::runtime_error("Failed to create MTLCommandQueue");
 
-            m_pMetalLayer = m_pMetalView.metalLayer;
             if (!m_pMetalLayer)
               throw std::runtime_error("Failed to obtain CAMetalLayer from content view");
 
             m_pMetalLayer.device = m_pDevice;
             m_pMetalLayer.pixelFormat = kScreenPixelFormat;
             m_pMetalLayer.framebufferOnly = YES;
+#if TARGET_OS_IPHONE
+            UpdateIOSDrawableSize();
+#else
             if ([m_pMetalLayer respondsToSelector:@selector(setDisplaySyncEnabled:)])
               m_pMetalLayer.displaySyncEnabled = oDesc.vsync ? YES : NO;
 
@@ -374,6 +377,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             [NSApp activateIgnoringOtherApps:YES];
             [NSApp finishLaunching];
             [m_pMetalView updateDrawableSize];
+#endif
 
             m_oStarted = std::chrono::steady_clock::now();
             m_oLastFrame = m_oStarted;
@@ -537,6 +541,13 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           }
 
           m_pMetalLayer = nil;
+#if TARGET_OS_IPHONE
+          if (m_pMetalView)
+          {
+            ALCHEMISTRA_RELEASE(m_pMetalView);
+            m_pMetalView = nil;
+          }
+#else
           if (m_pWindow)
           {
             [m_pWindow setDelegate:nil];
@@ -555,6 +566,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             ALCHEMISTRA_RELEASE(m_pMetalView);
             m_pMetalView = nil;
           }
+#endif
 
           m_uScreenSubmitSerial = 0;
           m_uCompletedScreenSerial.store(0);
@@ -582,6 +594,12 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           bool bAcquiredSemaphore = false;
           try
           {
+#if TARGET_OS_IPHONE
+            UpdateIOSDrawableSize();
+            const CGSize oDrawableSize = m_pMetalLayer.drawableSize;
+            if (oDrawableSize.width < 1.0 || oDrawableSize.height < 1.0)
+              return false;
+#else
             [m_pMetalView updateDrawableSize];
             CGSize oDrawableSize = m_pMetalLayer.drawableSize;
             while (oDrawableSize.width < 1.0 || oDrawableSize.height < 1.0)
@@ -593,6 +611,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
               [m_pMetalView updateDrawableSize];
               oDrawableSize = m_pMetalLayer.drawableSize;
             }
+#endif
 
             dispatch_semaphore_wait(m_pFrameSemaphore, DISPATCH_TIME_FOREVER);
             bAcquiredSemaphore = true;
@@ -723,7 +742,11 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
 
       bool WindowShouldClose() const override
       {
+#if TARGET_OS_IPHONE
+        return !m_pMetalView || m_bShouldClose;
+#else
         return !m_pWindow || m_bShouldClose;
+#endif
       }
 
       void PollEvents() override
@@ -735,6 +758,9 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           for (size_t uIndex = 0; uIndex < m_abMouseDown.size(); ++uIndex)
             m_abMousePrevious[uIndex] = m_abMouseDown[uIndex];
 
+#if TARGET_OS_IPHONE
+          // UIKit delivers events through the main run loop; touch input will populate pointer state later.
+#else
           for (;;)
           {
             NSEvent *pEvent = [NSApp nextEventMatchingMask:NSEventMaskAny
@@ -748,6 +774,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           }
           [NSApp updateWindows];
           UpdateCursorPosition();
+#endif
         }
       }
 
@@ -841,8 +868,12 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
       {
         @autoreleasepool
         {
+#if TARGET_OS_IPHONE
+          NSString *pString = [UIPasteboard generalPasteboard].string;
+#else
           NSPasteboard *pPasteboard = [NSPasteboard generalPasteboard];
           NSString *pString = [pPasteboard stringForType:NSPasteboardTypeString];
+#endif
           m_sClipboardCache = pString ? [pString UTF8String] : "";
           return m_sClipboardCache.c_str();
         }
@@ -852,16 +883,24 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
       {
         @autoreleasepool
         {
+          NSString *pString = [NSString stringWithUTF8String:(pText ? pText : "")];
+#if TARGET_OS_IPHONE
+          [UIPasteboard generalPasteboard].string = pString;
+#else
           NSPasteboard *pPasteboard = [NSPasteboard generalPasteboard];
           [pPasteboard clearContents];
-          NSString *pString = [NSString stringWithUTF8String:(pText ? pText : "")];
           [pPasteboard setString:pString forType:NSPasteboardTypeString];
+#endif
         }
       }
 
       void *NativeWindow() const override
       {
+#if TARGET_OS_IPHONE
+        return ALCHEMISTRA_BRIDGE_VOID(m_pMetalView.window ? (id)m_pMetalView.window : (id)m_pMetalView);
+#else
         return ALCHEMISTRA_BRIDGE_VOID(m_pWindow);
+#endif
       }
 
       void DrawRect(Rect oRect, Color oColor, float fRadius = 0.0f, float fBorder = 0.0f) override
@@ -1034,10 +1073,14 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
                                                                   height:uHeight
                                                                mipmapped:NO];
             pDesc.usage = MTLTextureUsageShaderRead;
+#if TARGET_OS_IPHONE
+            pDesc.storageMode = MTLStorageModeShared;
+#else
             if (@available(macOS 10.15, *))
               pDesc.storageMode = m_pDevice.hasUnifiedMemory ? MTLStorageModeShared : MTLStorageModeManaged;
             else
               pDesc.storageMode = MTLStorageModeManaged;
+#endif
 
             oResource.pTexture = [m_pDevice newTextureWithDescriptor:pDesc];
             if (!oResource.pTexture)
@@ -1447,9 +1490,13 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
       static constexpr MTLPixelFormat kTargetPixelFormat = MTLPixelFormatRGBA8Unorm;
 
       WindowDesc m_oWindowDesc{};
+#if TARGET_OS_IPHONE
+      UIView *m_pMetalView = nil;
+#else
       NSWindow *m_pWindow = nil;
       AlchemistraMetalView *m_pMetalView = nil;
       AlchemistraWindowDelegate *m_pWindowDelegate = nil;
+#endif
       CAMetalLayer *m_pMetalLayer = nil;
       id<MTLDevice> m_pDevice = nil;
       id<MTLCommandQueue> m_pCommandQueue = nil;
@@ -2047,6 +2094,25 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
         return 0;
       }
 
+#if TARGET_OS_IPHONE
+      void UpdateIOSDrawableSize()
+      {
+        if (!m_pMetalView || !m_pMetalLayer)
+          return;
+        CGFloat fScale = m_pMetalView.contentScaleFactor;
+        if (fScale <= 0.0 && m_pMetalView.window)
+          fScale = m_pMetalView.window.screen.nativeScale;
+        if (fScale <= 0.0)
+          fScale = 1.0;
+        m_pMetalLayer.contentsScale = fScale;
+        const CGSize oBounds = m_pMetalView.bounds.size;
+        const CGSize oNewSize =
+            CGSizeMake(std::floor(oBounds.width * fScale + 0.5), std::floor(oBounds.height * fScale + 0.5));
+        if (m_pMetalLayer.drawableSize.width != oNewSize.width ||
+            m_pMetalLayer.drawableSize.height != oNewSize.height)
+          m_pMetalLayer.drawableSize = oNewSize;
+      }
+#else
       static Key TranslateMacKey(unsigned short uKeyCode)
       {
         switch (uKeyCode)
@@ -2155,10 +2221,12 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
         const CGFloat fHeight = m_pMetalView.bounds.size.height;
         m_v2MousePos = {(float)oViewPos.x, (float)(fHeight - oViewPos.y)};
       }
+#endif
 
       void ThrottleFrame()
       {
         auto oNow = std::chrono::steady_clock::now();
+#if !TARGET_OS_IPHONE
         if (m_uTargetFps)
         {
           const auto oTarget = std::chrono::duration<double>(1.0 / m_uTargetFps);
@@ -2167,6 +2235,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             std::this_thread::sleep_for(oTarget - oElapsed);
         }
         oNow = std::chrono::steady_clock::now();
+#endif
         m_fFrameTime = std::chrono::duration<float>(oNow - m_oLastFrame).count();
         m_oLastFrame = oNow;
       }

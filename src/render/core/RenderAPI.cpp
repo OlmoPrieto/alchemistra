@@ -13,6 +13,9 @@ namespace render
 #ifdef __ANDROID__
     ::android_app *s_pAndroidApp = nullptr;
 #endif
+#if defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+    void *s_pIOSMetalView = nullptr;
+#endif
   }
 
   void SelectBackend(Backend eBackend)
@@ -270,6 +273,16 @@ namespace render
   ::android_app *GetAndroidApp()
   {
     return s_pAndroidApp;
+  }
+#endif
+#if defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+  void SetIOSMetalView(void *pView)
+  {
+    s_pIOSMetalView = pView;
+  }
+  void *GetIOSMetalView()
+  {
+    return s_pIOSMetalView;
   }
 #endif
 } // namespace render
