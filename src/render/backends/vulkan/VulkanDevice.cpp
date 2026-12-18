@@ -10,6 +10,7 @@
 #include <vulkan/vulkan.h>
 
 #include "render/RenderDevice.h"
+#include "../../core/DefaultFont.h"
 
 #include <algorithm>
 #include <array>
@@ -124,6 +125,8 @@ namespace render
 
     struct ShaderResource
     {
+      std::string vertexPath;
+      std::string fragmentPath;
       std::array<VkPipeline, 3> pipelines{};
       std::array<VkPipeline, 3> targetPipelines{};
       std::array<float, 28> uniforms{};
@@ -138,6 +141,11 @@ namespace render
     class CVulkanDevice final : public IRenderDevice
     {
     public:
+      ~CVulkanDevice() override
+      {
+        Shutdown();
+      }
+
       bool Initialize(const WindowDesc &desc) override
       {
         try
@@ -168,12 +176,15 @@ namespace render
           CreateImageViews();
           CreateRenderPasses();
           CreateDescriptors();
-          CreatePipelines();
+          CreatePipelineLayouts();
+          CreateScreenPipelines();
+          CreateTargetPipelines();
           CreateFramebuffers();
           CreateCommands();
           CreateVertexBuffers();
           CreateSync();
           CreateWhiteTexture();
+          CreateDefaultFontTexture();
           m_ready = true;
           return true;
         }
@@ -189,6 +200,20 @@ namespace render
       {
         // Wait before releasing objects that may still be referenced by an in-flight command buffer.
         m_ready = false;
+        m_recording = false;
+        m_renderTargetRecording = false;
+        m_renderTargetSubmitted = false;
+        m_targetFlip = false;
+        m_activeCommand = VK_NULL_HANDLE;
+        m_renderTargetCommand = VK_NULL_HANDLE;
+        m_activeShader = 0;
+        m_activeRenderTarget = 0;
+        m_batchTexture = 0;
+        m_vertexCount = 0;
+        m_bufferOffset = 0;
+        m_vertices.clear();
+        m_scissors.clear();
+        m_charQueue.clear();
         if (m_device)
           vkDeviceWaitIdle(m_device);
         if (m_device)
@@ -199,64 +224,141 @@ namespace render
           for (auto &pair : m_textures)
             DestroyTextureResource(pair.second);
           m_textures.clear();
+          m_whiteTexture = {};
+          m_fontTexture = {};
           if (m_descriptorPool)
+          {
             vkDestroyDescriptorPool(m_device, m_descriptorPool, nullptr);
+            m_descriptorPool = VK_NULL_HANDLE;
+          }
           for (uint32_t i = 0; i < kFrames; ++i)
           {
             if (m_vertexBuffers[i])
+            {
               vkDestroyBuffer(m_device, m_vertexBuffers[i], nullptr);
+              m_vertexBuffers[i] = VK_NULL_HANDLE;
+            }
             if (m_vertexMapped[i])
+            {
               vkUnmapMemory(m_device, m_vertexMemory[i]);
+              m_vertexMapped[i] = nullptr;
+            }
             if (m_vertexMemory[i])
+            {
               vkFreeMemory(m_device, m_vertexMemory[i], nullptr);
+              m_vertexMemory[i] = VK_NULL_HANDLE;
+            }
             if (m_fences[i])
+            {
               vkDestroyFence(m_device, m_fences[i], nullptr);
+              m_fences[i] = VK_NULL_HANDLE;
+            }
             if (m_imageAvailable[i])
+            {
               vkDestroySemaphore(m_device, m_imageAvailable[i], nullptr);
+              m_imageAvailable[i] = VK_NULL_HANDLE;
+            }
+            m_commands[i] = VK_NULL_HANDLE;
           }
           if (m_renderTargetVertexBuffer)
+          {
             vkDestroyBuffer(m_device, m_renderTargetVertexBuffer, nullptr);
+            m_renderTargetVertexBuffer = VK_NULL_HANDLE;
+          }
           if (m_renderTargetVertexMapped)
+          {
             vkUnmapMemory(m_device, m_renderTargetVertexMemory);
+            m_renderTargetVertexMapped = nullptr;
+          }
           if (m_renderTargetVertexMemory)
+          {
             vkFreeMemory(m_device, m_renderTargetVertexMemory, nullptr);
+            m_renderTargetVertexMemory = VK_NULL_HANDLE;
+          }
           if (m_renderTargetFence)
+          {
             vkDestroyFence(m_device, m_renderTargetFence, nullptr);
+            m_renderTargetFence = VK_NULL_HANDLE;
+          }
           for (VkSemaphore semaphore : m_renderFinished)
             if (semaphore)
               vkDestroySemaphore(m_device, semaphore, nullptr);
+          m_renderFinished.clear();
           if (m_commandPool)
+          {
             vkDestroyCommandPool(m_device, m_commandPool, nullptr);
+            m_commandPool = VK_NULL_HANDLE;
+          }
           for (auto fb : m_framebuffers)
             if (fb)
               vkDestroyFramebuffer(m_device, fb, nullptr);
+          m_framebuffers.clear();
           if (m_trianglePipeline)
+          {
             vkDestroyPipeline(m_device, m_trianglePipeline, nullptr);
+            m_trianglePipeline = VK_NULL_HANDLE;
+          }
           if (m_triangleLayout)
+          {
             vkDestroyPipelineLayout(m_device, m_triangleLayout, nullptr);
-          for (auto pipeline : m_pipelines)
+            m_triangleLayout = VK_NULL_HANDLE;
+          }
+          for (auto &pipeline : m_pipelines)
+          {
             if (pipeline)
               vkDestroyPipeline(m_device, pipeline, nullptr);
-          for (auto pipeline : m_targetPipelines)
+            pipeline = VK_NULL_HANDLE;
+          }
+          for (auto &pipeline : m_targetPipelines)
+          {
             if (pipeline)
               vkDestroyPipeline(m_device, pipeline, nullptr);
+            pipeline = VK_NULL_HANDLE;
+          }
           if (m_pipelineLayout)
+          {
             vkDestroyPipelineLayout(m_device, m_pipelineLayout, nullptr);
+            m_pipelineLayout = VK_NULL_HANDLE;
+          }
           if (m_descriptorLayout)
+          {
             vkDestroyDescriptorSetLayout(m_device, m_descriptorLayout, nullptr);
+            m_descriptorLayout = VK_NULL_HANDLE;
+          }
           if (m_screenRenderPass)
+          {
             vkDestroyRenderPass(m_device, m_screenRenderPass, nullptr);
+            m_screenRenderPass = VK_NULL_HANDLE;
+          }
           if (m_targetRenderPass)
+          {
             vkDestroyRenderPass(m_device, m_targetRenderPass, nullptr);
+            m_targetRenderPass = VK_NULL_HANDLE;
+          }
           for (auto view : m_imageViews)
             if (view)
               vkDestroyImageView(m_device, view, nullptr);
+          m_imageViews.clear();
+          m_images.clear();
           if (m_swapchain)
+          {
             vkDestroySwapchainKHR(m_device, m_swapchain, nullptr);
+            m_swapchain = VK_NULL_HANDLE;
+          }
           vkDestroyDevice(m_device, nullptr);
+          m_device = VK_NULL_HANDLE;
+          m_graphicsQueue = VK_NULL_HANDLE;
+          m_presentQueue = VK_NULL_HANDLE;
+          m_physical = VK_NULL_HANDLE;
+          m_format = VK_FORMAT_UNDEFINED;
+          m_extent = {};
+          m_targetExtent = {};
         }
         if (m_surface && m_instance)
+        {
           vkDestroySurfaceKHR(m_instance, m_surface, nullptr);
+          m_surface = VK_NULL_HANDLE;
+        }
         if (m_instance && m_debugMessenger)
         {
           auto destroyDebugMessenger = reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(
@@ -266,7 +368,10 @@ namespace render
           m_debugMessenger = VK_NULL_HANDLE;
         }
         if (m_instance)
+        {
           vkDestroyInstance(m_instance, nullptr);
+          m_instance = VK_NULL_HANDLE;
+        }
         if (m_window)
           glfwDestroyWindow(m_window);
         m_window = nullptr;
@@ -279,80 +384,99 @@ namespace render
       {
         if (!m_ready || m_recording || glfwWindowShouldClose(m_window))
           return false;
-        // Minimized windows have no drawable pixels; wait for a resize/restore event without rebuilding at 0x0.
-        int framebufferWidth = 0, framebufferHeight = 0;
-        glfwGetFramebufferSize(m_window, &framebufferWidth, &framebufferHeight);
-        while (framebufferWidth == 0 || framebufferHeight == 0)
+        try
         {
-          if (glfwWindowShouldClose(m_window))
-            return false;
-          glfwWaitEvents();
+          // Minimized windows have no drawable pixels; wait for a resize/restore event without rebuilding at 0x0.
+          int framebufferWidth = 0, framebufferHeight = 0;
           glfwGetFramebufferSize(m_window, &framebufferWidth, &framebufferHeight);
+          while (framebufferWidth == 0 || framebufferHeight == 0)
+          {
+            if (glfwWindowShouldClose(m_window))
+              return false;
+            glfwWaitEvents();
+            glfwGetFramebufferSize(m_window, &framebufferWidth, &framebufferHeight);
+          }
+          // The frame fence protects this slot's command buffer and mapped vertex buffer from reuse.
+          const VkResult acquire = vkWaitForFences(m_device, 1, &m_fences[m_frame], VK_TRUE, UINT64_MAX);
+          Check(acquire, "vkWaitForFences");
+          VkResult result = vkAcquireNextImageKHR(m_device, m_swapchain, UINT64_MAX, m_imageAvailable[m_frame],
+                                                  VK_NULL_HANDLE, &m_imageIndex);
+          if (result == VK_ERROR_OUT_OF_DATE_KHR)
+          {
+            RecreateSwapchain();
+            return false;
+          }
+          if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR)
+            Check(result, "vkAcquireNextImageKHR");
+          if (m_imageIndex >= m_framebuffers.size())
+            throw std::runtime_error("vkAcquireNextImageKHR returned an image index outside the swapchain");
+          Check(vkResetCommandBuffer(m_commands[m_frame], 0), "vkResetCommandBuffer");
+          VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+          Check(vkBeginCommandBuffer(m_commands[m_frame], &begin), "vkBeginCommandBuffer");
+          m_activeCommand = m_commands[m_frame];
+          m_targetExtent = m_extent;
+          m_targetFlip = false;
+          BeginPass(m_screenRenderPass, m_framebuffers[m_imageIndex], clear);
+          m_recording = true;
+          m_batchTexture = m_whiteTexture.id;
+          m_vertexCount = 0;
+          m_bufferOffset = 0;
+          m_scissors.clear();
+          return true;
         }
-        // The frame fence protects this slot's command buffer and mapped vertex buffer from reuse.
-        const VkResult acquire = vkWaitForFences(m_device, 1, &m_fences[m_frame], VK_TRUE, UINT64_MAX);
-        Check(acquire, "vkWaitForFences");
-        VkResult result = vkAcquireNextImageKHR(m_device, m_swapchain, UINT64_MAX, m_imageAvailable[m_frame],
-                                                VK_NULL_HANDLE, &m_imageIndex);
-        if (result == VK_ERROR_OUT_OF_DATE_KHR)
+        catch (const std::exception &e)
         {
-          RecreateSwapchain();
+          std::cerr << "[Vulkan] BeginFrame error: " << e.what() << '\n';
+          m_recording = false;
+          m_activeCommand = VK_NULL_HANDLE;
+          m_vertices.clear();
+          m_vertexCount = 0;
           return false;
         }
-        if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR)
-          Check(result, "vkAcquireNextImageKHR");
-        if (m_imageIndex >= m_framebuffers.size())
-          throw std::runtime_error("vkAcquireNextImageKHR returned an image index outside the swapchain");
-        Check(vkResetCommandBuffer(m_commands[m_frame], 0), "vkResetCommandBuffer");
-        VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-        Check(vkBeginCommandBuffer(m_commands[m_frame], &begin), "vkBeginCommandBuffer");
-        m_activeCommand = m_commands[m_frame];
-        m_targetExtent = m_extent;
-        m_targetFlip = false;
-        BeginPass(m_screenRenderPass, m_framebuffers[m_imageIndex], clear);
-        m_recording = true;
-        m_batchTexture = m_whiteTexture.id;
-        m_vertexCount = 0;
-        m_bufferOffset = 0;
-        m_scissors.clear();
-        return true;
       }
 
       void EndFrame() override
       {
         if (!m_recording || m_renderTargetRecording)
           return;
-        Flush();
-        vkCmdEndRenderPass(m_activeCommand);
-        Check(vkEndCommandBuffer(m_activeCommand), "vkEndCommandBuffer");
-        VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-        submit.waitSemaphoreCount = 1;
-        submit.pWaitSemaphores = &m_imageAvailable[m_frame];
-        submit.pWaitDstStageMask = &stage;
-        submit.commandBufferCount = 1;
-        submit.pCommandBuffers = &m_activeCommand;
-        submit.signalSemaphoreCount = 1;
-        // Presentation waits are keyed by swapchain image because the presentation engine owns image reuse.
-        submit.pSignalSemaphores = &m_renderFinished[m_imageIndex];
-        Check(vkResetFences(m_device, 1, &m_fences[m_frame]), "vkResetFences");
-        Check(vkQueueSubmit(m_graphicsQueue, 1, &submit, m_fences[m_frame]), "vkQueueSubmit");
-        VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
-        present.waitSemaphoreCount = 1;
-        present.pWaitSemaphores = &m_renderFinished[m_imageIndex];
-        present.swapchainCount = 1;
-        present.pSwapchains = &m_swapchain;
-        present.pImageIndices = &m_imageIndex;
-        const VkResult result = vkQueuePresentKHR(m_presentQueue, &present);
-        if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR)
-          RecreateSwapchain();
-        else
-          Check(result, "vkQueuePresentKHR");
+        try
+        {
+          Flush();
+          vkCmdEndRenderPass(m_activeCommand);
+          Check(vkEndCommandBuffer(m_activeCommand), "vkEndCommandBuffer");
+          VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+          VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+          submit.waitSemaphoreCount = 1;
+          submit.pWaitSemaphores = &m_imageAvailable[m_frame];
+          submit.pWaitDstStageMask = &stage;
+          submit.commandBufferCount = 1;
+          submit.pCommandBuffers = &m_activeCommand;
+          submit.signalSemaphoreCount = 1;
+          // Presentation waits are keyed by swapchain image because the presentation engine owns image reuse.
+          submit.pSignalSemaphores = &m_renderFinished[m_imageIndex];
+          Check(vkResetFences(m_device, 1, &m_fences[m_frame]), "vkResetFences");
+          Check(vkQueueSubmit(m_graphicsQueue, 1, &submit, m_fences[m_frame]), "vkQueueSubmit");
+          VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+          present.waitSemaphoreCount = 1;
+          present.pWaitSemaphores = &m_renderFinished[m_imageIndex];
+          present.swapchainCount = 1;
+          present.pSwapchains = &m_swapchain;
+          present.pImageIndices = &m_imageIndex;
+          const VkResult result = vkQueuePresentKHR(m_presentQueue, &present);
+          if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR)
+            RecreateSwapchain();
+          else
+            Check(result, "vkQueuePresentKHR");
+          m_frame = (m_frame + 1) % kFrames;
+          ++m_debugFrames;
+          ThrottleFrame();
+        }
+        catch (const std::exception &e)
+        {
+          std::cerr << "[Vulkan] EndFrame error: " << e.what() << '\n';
+        }
         m_recording = false;
         m_activeCommand = VK_NULL_HANDLE;
-        m_frame = (m_frame + 1) % kFrames;
-        ++m_debugFrames;
-        ThrottleFrame();
       }
 
       void DrawTriangle() override
@@ -523,7 +647,7 @@ namespace render
           return;
         }
         radius = std::clamp(radius, 0.0f, std::min(rect.width, rect.height) * 0.5f);
-        std::vector<Vec2> outer = RoundedOutline(rect, radius);
+        const std::array<Vec2, 36> outer = RoundedOutline(rect, radius);
         if (border <= 0.0f)
         {
           Vec2 center{rect.x + rect.width * 0.5f, rect.y + rect.height * 0.5f};
@@ -539,7 +663,7 @@ namespace render
             AddTriangle(m_whiteTexture.id, center, outer[i], outer[(i + 1) % outer.size()], color);
           return;
         }
-        std::vector<Vec2> inner = RoundedOutline(innerRect, std::max(0.0f, radius - border));
+        const std::array<Vec2, 36> inner = RoundedOutline(innerRect, std::max(0.0f, radius - border));
         for (size_t i = 0; i < outer.size(); ++i)
         {
           size_t j = (i + 1) % outer.size();
@@ -597,33 +721,34 @@ namespace render
       }
       void DrawText(const char *text, Vec2 position, float size, float spacing, Color color) override
       {
-        if (!text || size <= 0)
+        if (!text || !*text || size <= 0.0f || !m_fontTexture)
           return;
-        const float scale = size / 8.0f, advance = scale * 6.0f + spacing;
-        float x = position.x, y = position.y + scale * 0.5f;
-        const unsigned char *p = (const unsigned char *)text;
+        const float scale = size / (float)kDefaultFontBaseSize;
+        const float invAtlasW = 1.0f / (float)kDefaultFontAtlasWidth;
+        const float invAtlasH = 1.0f / (float)kDefaultFontAtlasHeight;
+        float x = position.x, y = position.y;
+        const unsigned char *p = reinterpret_cast<const unsigned char *>(text);
         while (*p)
         {
-          unsigned int cp = DecodeCodepoint(p);
+          const unsigned int cp = DecodeUtf8Codepoint(p);
           if (cp == '\n')
           {
             x = position.x;
-            y += size + spacing;
+            y += size + kDefaultFontLineSpacing;
             continue;
           }
-          const char c = cp < 128 ? (char)cp : '?';
-          for (int row = 0; row < 7; ++row)
+          const DefaultGlyphRect &glyph = GetDefaultGlyph(cp);
+          const float glyphWidth = (float)glyph.width * scale;
+          if (cp != ' ' && cp != '\t')
           {
-            const uint8_t bits = GlyphRow(c, row);
-            for (int col = 0; col < 5; ++col)
-              if (bits & (1u << (4 - col)))
-              {
-                const float left = x + col * scale, top = y + row * scale;
-                AddQuad(m_whiteTexture.id, {left, top}, {left + scale, top}, {left + scale, top + scale},
-                        {left, top + scale}, color);
-              }
+            const float u0 = (float)glyph.x * invAtlasW;
+            const float v0 = (float)glyph.y * invAtlasH;
+            const float u1 = (float)(glyph.x + glyph.width) * invAtlasW;
+            const float v1 = (float)(glyph.y + kDefaultFontBaseSize) * invAtlasH;
+            AddQuad(m_fontTexture.id, {x, y}, {x + glyphWidth, y}, {x + glyphWidth, y + size}, {x, y + size},
+                    color, u0, v0, u1, v1);
           }
-          x += advance;
+          x += glyphWidth + spacing;
         }
       }
       Vec2 MeasureText(const char *text, float size) const override
@@ -632,26 +757,7 @@ namespace render
       }
       Vec2 MeasureText(const char *text, float size, float spacing) const override
       {
-        if (!text || size <= 0)
-          return {};
-        size_t lines = 1, longest = 0, current = 0;
-        for (const unsigned char *p = (const unsigned char *)text; *p; ++p)
-          if ((*p & 0xc0) != 0x80)
-          {
-            if (*p == '\n')
-            {
-              longest = std::max(longest, current);
-              current = 0;
-              ++lines;
-            }
-            else
-              ++current;
-          }
-        longest = std::max(longest, current);
-        const float width = longest ? (float)(longest * 6 - 1) * size / 8.0f +
-                                          (longest > 1 ? (float)(longest - 1) * spacing : 0.0f)
-                                    : 0.0f;
-        return {width, (float)lines * size};
+        return MeasureDefaultFontText(text, size, spacing);
       }
 
       Texture CreateTexture(const ImageData &image) override
@@ -662,12 +768,13 @@ namespace render
         const size_t height = (size_t)image.height;
         if (width > std::numeric_limits<size_t>::max() / 4 / height || image.rgba.size() < width * height * 4)
           return {};
-        TextureResource resource = CreateImageResource(
-            image.width, image.height, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, false);
+        TextureResource resource{};
         VkBuffer staging = VK_NULL_HANDLE;
         VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
         try
         {
+          resource = CreateImageResource(image.width, image.height,
+                                         VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, false);
           CreateBuffer((VkDeviceSize)image.rgba.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, staging,
                        stagingMemory);
@@ -700,14 +807,15 @@ namespace render
           m_textures.emplace(id, resource);
           return {id, image.width, image.height};
         }
-        catch (...)
+        catch (const std::exception &e)
         {
           if (staging)
             vkDestroyBuffer(m_device, staging, nullptr);
           if (stagingMemory)
             vkFreeMemory(m_device, stagingMemory, nullptr);
           DestroyTextureResource(resource);
-          throw;
+          std::cerr << "[Vulkan] CreateTexture error: " << e.what() << '\n';
+          return {};
         }
       }
 
@@ -715,10 +823,16 @@ namespace render
       {
         if (width <= 0 || height <= 0)
           return {};
-        TextureResource resource =
-            CreateImageResource(width, height, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, true);
+        TextureResource resource{};
         try
         {
+          resource = CreateImageResource(width, height,
+                                         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, true);
+          VkCommandBuffer command = BeginImmediate();
+          TransitionImage(command, resource.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                          VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
+                          VK_ACCESS_SHADER_READ_BIT);
+          EndImmediate(command);
           VkImageView view = resource.view;
           VkFramebufferCreateInfo fb{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
           fb.renderPass = m_targetRenderPass;
@@ -735,26 +849,37 @@ namespace render
           m_textures.emplace(id, resource);
           return {id, {id, width, height}};
         }
-        catch (...)
+        catch (const std::exception &e)
         {
           DestroyTextureResource(resource);
-          throw;
+          std::cerr << "[Vulkan] CreateRenderTexture error: " << e.what() << '\n';
+          return {};
         }
       }
 
       void DestroyTexture(Texture texture) override
       {
-        if (texture.id == m_whiteTexture.id || !m_device)
+        if (texture.id == m_whiteTexture.id || texture.id == m_fontTexture.id || !m_device)
           return;
         auto it = m_textures.find(texture.id);
         if (it == m_textures.end())
           return;
         if (m_recording)
-          throw std::runtime_error("DestroyTexture cannot run during an active render pass");
-        FlushIfTexture(texture.id);
-        Check(vkDeviceWaitIdle(m_device), "vkDeviceWaitIdle texture destruction");
-        DestroyTextureResource(it->second);
-        m_textures.erase(it);
+        {
+          std::cerr << "[Vulkan] DestroyTexture skipped during an active render pass\n";
+          return;
+        }
+        try
+        {
+          FlushIfTexture(texture.id);
+          Check(vkDeviceWaitIdle(m_device), "vkDeviceWaitIdle texture destruction");
+          DestroyTextureResource(it->second);
+          m_textures.erase(it);
+        }
+        catch (const std::exception &e)
+        {
+          std::cerr << "[Vulkan] DestroyTexture error: " << e.what() << '\n';
+        }
       }
       void DestroyRenderTexture(RenderTexture target) override
       {
@@ -765,47 +890,66 @@ namespace render
         auto it = m_textures.find(target.texture.id);
         if (it == m_textures.end() || !it->second.renderTarget || m_recording)
           return;
-        if (m_renderTargetSubmitted)
+        try
         {
-          Check(vkWaitForFences(m_device, 1, &m_renderTargetFence, VK_TRUE, UINT64_MAX),
-                "vkWaitForFences render target command");
-          m_renderTargetSubmitted = false;
+          if (m_renderTargetSubmitted)
+          {
+            Check(vkWaitForFences(m_device, 1, &m_renderTargetFence, VK_TRUE, UINT64_MAX),
+                  "vkWaitForFences render target command");
+            m_renderTargetSubmitted = false;
+          }
+          Check(vkResetCommandBuffer(m_renderTargetCommand, 0), "vkResetCommandBuffer render target");
+          VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+          begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+          Check(vkBeginCommandBuffer(m_renderTargetCommand, &begin), "vkBeginCommandBuffer render texture");
+          m_activeCommand = m_renderTargetCommand;
+          m_targetExtent = {(uint32_t)it->second.width, (uint32_t)it->second.height};
+          m_targetFlip = false;
+          m_activeRenderTarget = target.texture.id;
+          m_renderTargetRecording = true;
+          m_recording = true;
+          m_vertexCount = 0;
+          m_bufferOffset = 0;
+          m_scissors.clear();
+          m_batchTexture = m_whiteTexture.id;
+          BeginPass(m_targetRenderPass, it->second.framebuffer, Transparent);
         }
-        Check(vkResetCommandBuffer(m_renderTargetCommand, 0), "vkResetCommandBuffer render target");
-        VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-        begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-        Check(vkBeginCommandBuffer(m_renderTargetCommand, &begin), "vkBeginCommandBuffer render texture");
-        m_activeCommand = m_renderTargetCommand;
-        m_targetExtent = {(uint32_t)it->second.width, (uint32_t)it->second.height};
-        m_targetFlip = false;
-        m_activeRenderTarget = target.texture.id;
-        m_renderTargetRecording = true;
-        m_recording = true;
-        m_vertexCount = 0;
-        m_bufferOffset = 0;
-        m_scissors.clear();
-        m_batchTexture = m_whiteTexture.id;
-        BeginPass(m_targetRenderPass, it->second.framebuffer, Transparent);
+        catch (const std::exception &e)
+        {
+          std::cerr << "[Vulkan] BeginRenderTexture error: " << e.what() << '\n';
+          m_activeCommand = VK_NULL_HANDLE;
+          m_recording = false;
+          m_renderTargetRecording = false;
+          m_targetFlip = false;
+          m_activeRenderTarget = 0;
+        }
       }
       void EndRenderTexture() override
       {
         if (!m_renderTargetRecording)
           return;
-        Flush();
-        vkCmdEndRenderPass(m_activeCommand);
-        Check(vkEndCommandBuffer(m_activeCommand), "vkEndCommandBuffer render texture");
-        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-        submit.commandBufferCount = 1;
-        submit.pCommandBuffers = &m_activeCommand;
-        Check(vkResetFences(m_device, 1, &m_renderTargetFence), "vkResetFences render target");
-        Check(vkQueueSubmit(m_graphicsQueue, 1, &submit, m_renderTargetFence), "vkQueueSubmit render texture");
-        m_renderTargetSubmitted = true;
+        try
+        {
+          Flush();
+          vkCmdEndRenderPass(m_activeCommand);
+          Check(vkEndCommandBuffer(m_activeCommand), "vkEndCommandBuffer render texture");
+          VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+          submit.commandBufferCount = 1;
+          submit.pCommandBuffers = &m_activeCommand;
+          Check(vkResetFences(m_device, 1, &m_renderTargetFence), "vkResetFences render target");
+          Check(vkQueueSubmit(m_graphicsQueue, 1, &submit, m_renderTargetFence), "vkQueueSubmit render texture");
+          m_renderTargetSubmitted = true;
+          ++m_debugFrames;
+        }
+        catch (const std::exception &e)
+        {
+          std::cerr << "[Vulkan] EndRenderTexture error: " << e.what() << '\n';
+        }
         m_activeCommand = VK_NULL_HANDLE;
         m_recording = false;
         m_renderTargetRecording = false;
         m_targetFlip = false;
         m_activeRenderTarget = 0;
-        ++m_debugFrames;
       }
       void Clear(Color color) override
       {
@@ -845,7 +989,10 @@ namespace render
       {
         const int index = (int)mode;
         if (index < 0 || index >= (int)m_pipelines.size())
-          throw std::runtime_error("SetBlendMode received an unsupported blend mode");
+        {
+          std::cerr << "[Vulkan] SetBlendMode received an unsupported blend mode\n";
+          return;
+        }
         Flush();
         m_blendMode = mode;
       }
@@ -855,21 +1002,33 @@ namespace render
         if (it == m_textures.end())
           return;
         if (m_recording)
-          throw std::runtime_error("SetTextureFilter cannot run during an active render pass");
-        FlushIfTexture(texture.id);
-        Check(vkDeviceWaitIdle(m_device), "vkDeviceWaitIdle texture filter change");
-        if (it->second.sampler)
         {
-          vkDestroySampler(m_device, it->second.sampler, nullptr);
-          it->second.sampler = VK_NULL_HANDLE;
+          std::cerr << "[Vulkan] SetTextureFilter skipped during an active render pass\n";
+          return;
         }
-        CreateSampler(it->second, filter);
-        UpdateDescriptor(it->second);
+        try
+        {
+          FlushIfTexture(texture.id);
+          Check(vkDeviceWaitIdle(m_device), "vkDeviceWaitIdle texture filter change");
+          if (it->second.sampler)
+          {
+            vkDestroySampler(m_device, it->second.sampler, nullptr);
+            it->second.sampler = VK_NULL_HANDLE;
+          }
+          CreateSampler(it->second, filter);
+          UpdateDescriptor(it->second);
+        }
+        catch (const std::exception &e)
+        {
+          std::cerr << "[Vulkan] SetTextureFilter error: " << e.what() << '\n';
+        }
       }
 
       Shader LoadShader(const std::string &vertexSpirv, const std::string &fragmentSpirv) override
       {
         ShaderResource shader{};
+        shader.vertexPath = vertexSpirv;
+        shader.fragmentPath = fragmentSpirv;
         try
         {
           for (int i = 0; i < 3; ++i)
@@ -880,7 +1039,7 @@ namespace render
                                                                m_pipelineLayout, true, (BlendMode)i);
           }
           uint64_t id = ++m_nextShader;
-          m_shaders.emplace(id, shader);
+          m_shaders.emplace(id, std::move(shader));
           return {id};
         }
         catch (const std::exception &e)
@@ -915,13 +1074,23 @@ namespace render
         if (it == m_shaders.end())
           return;
         if (m_recording)
-          throw std::runtime_error("DestroyShader cannot run during an active render pass");
-        Flush();
-        Check(vkDeviceWaitIdle(m_device), "vkDeviceWaitIdle shader destruction");
-        DestroyShaderResource(it->second);
-        m_shaders.erase(it);
-        if (m_activeShader == shader.id)
-          m_activeShader = 0;
+        {
+          std::cerr << "[Vulkan] DestroyShader skipped during an active render pass\n";
+          return;
+        }
+        try
+        {
+          Flush();
+          Check(vkDeviceWaitIdle(m_device), "vkDeviceWaitIdle shader destruction");
+          DestroyShaderResource(it->second);
+          m_shaders.erase(it);
+          if (m_activeShader == shader.id)
+            m_activeShader = 0;
+        }
+        catch (const std::exception &e)
+        {
+          std::cerr << "[Vulkan] DestroyShader error: " << e.what() << '\n';
+        }
       }
 
     private:
@@ -972,6 +1141,7 @@ namespace render
       uint64_t m_nextTexture = 0, m_nextShader = 0, m_activeShader = 0, m_batchTexture = 0;
       uint64_t m_activeRenderTarget = 0;
       Texture m_whiteTexture{};
+      Texture m_fontTexture{};
       BlendMode m_blendMode = BlendMode::Alpha;
       std::vector<Vertex> m_vertices;
       std::vector<Rect> m_scissors;
@@ -1073,7 +1243,7 @@ namespace render
         r.width = width;
         r.height = height;
         r.renderTarget = target;
-        r.format = target ? m_format : VK_FORMAT_R8G8B8A8_UNORM;
+        r.format = VK_FORMAT_R8G8B8A8_UNORM;
         VkImageCreateInfo image{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         image.imageType = VK_IMAGE_TYPE_2D;
         image.extent = {(uint32_t)width, (uint32_t)height, 1};
@@ -1182,6 +1352,11 @@ namespace render
       {
         ImageData pixel{1, 1, {255, 255, 255, 255}};
         m_whiteTexture = CreateTexture(pixel);
+      }
+      void CreateDefaultFontTexture()
+      {
+        m_fontTexture = CreateTexture(BuildDefaultFontAtlasImage());
+        SetTextureFilter(m_fontTexture, Filter::Nearest);
       }
       void CreateInstance()
       {
@@ -1392,10 +1567,10 @@ namespace render
           Check(vkCreateImageView(m_device, &view, nullptr, &m_imageViews[i]), "vkCreateImageView swapchain");
         }
       }
-      VkRenderPass CreateRenderPass(VkImageLayout finalLayout)
+      VkRenderPass CreateRenderPass(VkFormat format, VkImageLayout finalLayout)
       {
         VkAttachmentDescription color{};
-        color.format = m_format;
+        color.format = format;
         color.samples = VK_SAMPLE_COUNT_1_BIT;
         color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
         color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -1435,8 +1610,8 @@ namespace render
       }
       void CreateRenderPasses()
       {
-        m_screenRenderPass = CreateRenderPass(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
-        m_targetRenderPass = CreateRenderPass(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        m_screenRenderPass = CreateRenderPass(m_format, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+        m_targetRenderPass = CreateRenderPass(VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
       }
       void CreateDescriptors()
       {
@@ -1559,7 +1734,7 @@ namespace render
         Check(result, "vkCreateGraphicsPipelines");
         return pipeline;
       }
-      void CreatePipelines()
+      void CreatePipelineLayouts()
       {
         VkPushConstantRange range{};
         range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -1573,15 +1748,20 @@ namespace render
         VkPipelineLayoutCreateInfo triangle{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         Check(vkCreatePipelineLayout(m_device, &triangle, nullptr, &m_triangleLayout),
               "vkCreatePipelineLayout triangle");
+      }
+      void CreateScreenPipelines()
+      {
         for (int i = 0; i < 3; ++i)
-        {
           m_pipelines[i] = CreateGraphicsPipeline("shaders/sprite.vert.spv", "shaders/sprite.frag.spv",
                                                   m_screenRenderPass, m_pipelineLayout, true, (BlendMode)i);
-          m_targetPipelines[i] = CreateGraphicsPipeline("shaders/sprite.vert.spv", "shaders/sprite.frag.spv",
-                                                        m_targetRenderPass, m_pipelineLayout, true, (BlendMode)i);
-        }
         m_trianglePipeline = CreateGraphicsPipeline("shaders/triangle.vert.spv", "shaders/triangle.frag.spv",
                                                     m_screenRenderPass, m_triangleLayout, false, BlendMode::Opaque);
+      }
+      void CreateTargetPipelines()
+      {
+        for (int i = 0; i < 3; ++i)
+          m_targetPipelines[i] = CreateGraphicsPipeline("shaders/sprite.vert.spv", "shaders/sprite.frag.spv",
+                                                        m_targetRenderPass, m_pipelineLayout, true, (BlendMode)i);
       }
       void CreateFramebuffers()
       {
@@ -1750,7 +1930,7 @@ namespace render
         if (!m_recording || m_vertices.empty())
           return;
         if (m_vertexCount != m_vertices.size())
-          throw std::runtime_error("2D batch vertex count does not match its queued data");
+          m_vertexCount = m_vertices.size();
         const bool bReportDebugFrame = m_debugFrames < 1;
         if (bReportDebugFrame)
           std::cerr << "[vulkan-2d] Flush queued=" << m_vertices.size() << " tracked=" << m_vertexCount
@@ -1758,7 +1938,12 @@ namespace render
         // Upload all compatible queued vertices contiguously, then issue one draw for the whole batch.
         const size_t size = m_vertices.size() * sizeof(Vertex);
         if (m_bufferOffset > kVertexBufferBytes || size > kVertexBufferBytes - m_bufferOffset)
-          throw std::runtime_error("2D batch exceeded the per-frame vertex buffer capacity");
+        {
+          std::cerr << "[Vulkan] 2D batch exceeded per-frame vertex buffer capacity; dropping overflow batch\n";
+          m_vertices.clear();
+          m_vertexCount = 0;
+          return;
+        }
         const uint32_t buffer = m_frame;
         void *pVertexData = m_renderTargetRecording ? m_renderTargetVertexMapped : m_vertexMapped[buffer];
         std::memcpy((char *)pVertexData + m_bufferOffset, m_vertices.data(), (size_t)size);
@@ -1778,7 +1963,10 @@ namespace render
         if (!m_recording)
           return;
         if (m_renderTargetRecording && texture == m_activeRenderTarget)
-          throw std::runtime_error("A render target cannot be sampled while it is being rendered");
+        {
+          std::cerr << "[Vulkan] Render target cannot be sampled while it is being rendered\n";
+          return;
+        }
         if (m_batchTexture != texture)
         {
           Flush();
@@ -1798,7 +1986,10 @@ namespace render
         if (!m_recording)
           return;
         if (m_renderTargetRecording && texture == m_activeRenderTarget)
-          throw std::runtime_error("A render target cannot be sampled while it is being rendered");
+        {
+          std::cerr << "[Vulkan] Render target cannot be sampled while it is being rendered\n";
+          return;
+        }
         if (m_batchTexture != texture)
         {
           Flush();
@@ -1812,127 +2003,23 @@ namespace render
         m_vertices.insert(m_vertices.end(), {va, vb, vc, va, vc, vd});
         m_vertexCount += 6;
       }
-      std::vector<Vec2> RoundedOutline(Rect r, float radius)
+      std::array<Vec2, 36> RoundedOutline(Rect r, float radius)
       {
-        std::vector<Vec2> points;
-        points.reserve(32);
+        std::array<Vec2, 36> points{};
         const Vec2 centers[] = {{r.x + r.width - radius, r.y + radius},
                                 {r.x + r.width - radius, r.y + r.height - radius},
                                 {r.x + radius, r.y + r.height - radius},
                                 {r.x + radius, r.y + radius}};
         const float starts[] = {-90, 0, 90, 180};
+        size_t index = 0;
         for (int corner = 0; corner < 4; ++corner)
           for (int step = 0; step <= 8; ++step)
           {
             float angle = (starts[corner] + step * 90.0f / 8.0f) * 0.017453292519943295f;
-            points.push_back(
-                {centers[corner].x + std::cos(angle) * radius, centers[corner].y + std::sin(angle) * radius});
+            points[index++] = {centers[corner].x + std::cos(angle) * radius,
+                               centers[corner].y + std::sin(angle) * radius};
           }
         return points;
-      }
-      unsigned int DecodeCodepoint(const unsigned char *&p)
-      {
-        unsigned int c = *p++;
-        if (c < 0x80)
-          return c;
-        if ((c & 0xe0) == 0xc0 && *p)
-          return ((c & 0x1f) << 6) | (*p++ & 0x3f);
-        if ((c & 0xf0) == 0xe0 && p[0] && p[1])
-        {
-          unsigned int n = ((c & 0xf) << 12) | ((p[0] & 0x3f) << 6) | (p[1] & 0x3f);
-          p += 2;
-          return n;
-        }
-        if ((c & 0xf8) == 0xf0 && p[0] && p[1] && p[2])
-        {
-          unsigned int n = ((c & 7) << 18) | ((p[0] & 0x3f) << 12) | ((p[1] & 0x3f) << 6) | (p[2] & 0x3f);
-          p += 3;
-          return n;
-        }
-        return '?';
-      }
-      uint8_t GlyphRow(char ch, int row) const
-      {
-        static const uint8_t blank[7]{};
-        static const uint8_t question[7] = {14, 17, 1, 2, 4, 0, 4};
-        static const uint8_t digits[10][7] = {{14, 17, 19, 21, 25, 17, 14}, {4, 12, 4, 4, 4, 4, 14},
-                                              {14, 17, 1, 2, 4, 8, 31},     {30, 1, 1, 14, 1, 1, 30},
-                                              {2, 6, 10, 18, 31, 2, 2},     {31, 16, 16, 30, 1, 1, 30},
-                                              {14, 16, 16, 30, 17, 17, 14}, {31, 1, 2, 4, 8, 8, 8},
-                                              {14, 17, 17, 14, 17, 17, 14}, {14, 17, 17, 15, 1, 1, 14}};
-        static const uint8_t letters[26][7] = {
-            {14, 17, 17, 31, 17, 17, 17}, {30, 17, 17, 30, 17, 17, 30}, {14, 17, 16, 16, 16, 17, 14},
-            {30, 17, 17, 17, 17, 17, 30}, {31, 16, 16, 30, 16, 16, 31}, {31, 16, 16, 30, 16, 16, 16},
-            {14, 17, 16, 23, 17, 17, 15}, {17, 17, 17, 31, 17, 17, 17}, {14, 4, 4, 4, 4, 4, 14},
-            {7, 2, 2, 2, 18, 18, 12},     {17, 18, 20, 24, 20, 18, 17}, {16, 16, 16, 16, 16, 16, 31},
-            {17, 27, 21, 21, 17, 17, 17}, {17, 25, 21, 19, 17, 17, 17}, {14, 17, 17, 17, 17, 17, 14},
-            {30, 17, 17, 30, 16, 16, 16}, {14, 17, 17, 17, 21, 18, 13}, {30, 17, 17, 30, 20, 18, 17},
-            {15, 16, 16, 14, 1, 1, 30},   {31, 4, 4, 4, 4, 4, 4},       {17, 17, 17, 17, 17, 17, 14},
-            {17, 17, 17, 17, 17, 10, 4},  {17, 17, 17, 21, 21, 21, 10}, {17, 17, 10, 4, 10, 17, 17},
-            {17, 17, 10, 4, 4, 4, 4},     {31, 1, 2, 4, 8, 16, 31}};
-        if (ch >= 'a' && ch <= 'z')
-          ch = (char)(ch - 'a' + 'A');
-        if (ch >= '0' && ch <= '9')
-          return digits[ch - '0'][row];
-        if (ch >= 'A' && ch <= 'Z')
-          return letters[ch - 'A'][row];
-        switch (ch)
-        {
-        case ' ':
-          return blank[row];
-        case '.': {
-          static const uint8_t a[7] = {0, 0, 0, 0, 0, 12, 12};
-          return a[row];
-        }
-        case ',': {
-          static const uint8_t a[7] = {0, 0, 0, 0, 4, 4, 8};
-          return a[row];
-        }
-        case ':': {
-          static const uint8_t a[7] = {0, 12, 12, 0, 12, 12, 0};
-          return a[row];
-        }
-        case ';': {
-          static const uint8_t a[7] = {0, 12, 12, 0, 4, 4, 8};
-          return a[row];
-        }
-        case '-': {
-          static const uint8_t a[7] = {0, 0, 0, 31, 0, 0, 0};
-          return a[row];
-        }
-        case '+': {
-          static const uint8_t a[7] = {0, 4, 4, 31, 4, 4, 0};
-          return a[row];
-        }
-        case '/': {
-          static const uint8_t a[7] = {1, 2, 2, 4, 8, 8, 16};
-          return a[row];
-        }
-        case '_': {
-          static const uint8_t a[7] = {0, 0, 0, 0, 0, 0, 31};
-          return a[row];
-        }
-        case '!': {
-          static const uint8_t a[7] = {4, 4, 4, 4, 4, 0, 4};
-          return a[row];
-        }
-        case '?':
-          return question[row];
-        case '\'': {
-          static const uint8_t a[7] = {4, 4, 2, 0, 0, 0, 0};
-          return a[row];
-        }
-        case '(': {
-          static const uint8_t a[7] = {2, 4, 8, 8, 8, 4, 2};
-          return a[row];
-        }
-        case ')': {
-          static const uint8_t a[7] = {8, 4, 2, 2, 2, 4, 8};
-          return a[row];
-        }
-        default:
-          return question[row];
-        }
       }
       size_t UniformSlot(const char *name) const
       {
@@ -1977,6 +2064,7 @@ namespace render
             glfwWaitEvents();
         }
         Check(vkDeviceWaitIdle(m_device), "vkDeviceWaitIdle swapchain recreation");
+        const VkFormat oldFormat = m_format;
         for (auto fb : m_framebuffers)
           vkDestroyFramebuffer(m_device, fb, nullptr);
         m_framebuffers.clear();
@@ -1987,27 +2075,48 @@ namespace render
         for (auto view : m_imageViews)
           vkDestroyImageView(m_device, view, nullptr);
         m_imageViews.clear();
-        for (auto p : m_pipelines)
-          if (p)
-            vkDestroyPipeline(m_device, p, nullptr);
-        m_pipelines = {};
-        for (auto p : m_targetPipelines)
-          if (p)
-            vkDestroyPipeline(m_device, p, nullptr);
-        m_targetPipelines = {};
-        if (m_trianglePipeline)
-          vkDestroyPipeline(m_device, m_trianglePipeline, nullptr);
-        m_trianglePipeline = VK_NULL_HANDLE;
-        if (m_screenRenderPass)
-          vkDestroyRenderPass(m_device, m_screenRenderPass, nullptr);
-        if (m_targetRenderPass)
-          vkDestroyRenderPass(m_device, m_targetRenderPass, nullptr);
+        m_images.clear();
         if (m_swapchain)
+        {
           vkDestroySwapchainKHR(m_device, m_swapchain, nullptr);
+          m_swapchain = VK_NULL_HANDLE;
+        }
         CreateSwapchain();
         CreateImageViews();
-        CreateRenderPasses();
-        CreatePipelines();
+        if (m_format != oldFormat)
+        {
+          for (auto &p : m_pipelines)
+          {
+            if (p)
+              vkDestroyPipeline(m_device, p, nullptr);
+            p = VK_NULL_HANDLE;
+          }
+          if (m_trianglePipeline)
+          {
+            vkDestroyPipeline(m_device, m_trianglePipeline, nullptr);
+            m_trianglePipeline = VK_NULL_HANDLE;
+          }
+          if (m_screenRenderPass)
+          {
+            vkDestroyRenderPass(m_device, m_screenRenderPass, nullptr);
+            m_screenRenderPass = VK_NULL_HANDLE;
+          }
+          m_screenRenderPass = CreateRenderPass(m_format, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+          CreateScreenPipelines();
+          for (auto &pair : m_shaders)
+          {
+            for (auto &p : pair.second.pipelines)
+            {
+              if (p)
+                vkDestroyPipeline(m_device, p, nullptr);
+              p = VK_NULL_HANDLE;
+            }
+            for (int i = 0; i < 3; ++i)
+              pair.second.pipelines[i] =
+                  CreateGraphicsPipeline(pair.second.vertexPath, pair.second.fragmentPath, m_screenRenderPass,
+                                         m_pipelineLayout, true, (BlendMode)i);
+          }
+        }
         CreateFramebuffers();
         return true;
       }

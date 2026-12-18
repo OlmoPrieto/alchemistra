@@ -50,7 +50,15 @@ public:
   void Destroy();
   void Loop();
   void Draw();
-  CVector2D GetMousePos() const { return { (float)(GetMouseX() / sm_uRenderFactor), (float)(GetMouseY() / sm_uRenderFactor) }; }
+  CVector2D GetMousePos() const
+  {
+    const int iScreenWidth = GetScreenWidth();
+    const int iScreenHeight = GetScreenHeight();
+    const float fScaleX = iScreenWidth > 0 ? (float)sm_uWindowWidth / (float)iScreenWidth : (1.0f / (float)sm_uRenderFactor);
+    const float fScaleY = iScreenHeight > 0 ? (float)sm_uWindowHeight / (float)iScreenHeight : (1.0f / (float)sm_uRenderFactor);
+    const Vector2 v2Mouse = GetMousePosition();
+    return { v2Mouse.x * fScaleX, v2Mouse.y * fScaleY };
+  }
   CVector2D GetMousePosSnappedToBackground(int32 _iSnappedTo = 32u)
   {
     // Ints to avoid overflows

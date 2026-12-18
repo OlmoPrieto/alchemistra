@@ -32,14 +32,18 @@ namespace
     return { _v2Position.x, _v2Position.y, _v2Size.x, _v2Size.y };
   }
 
+  Vector2 GetVirtualMousePosition()
+  {
+    const CVector2D v2Mouse = CGameManager::GetInstance().GetMousePos();
+    return { v2Mouse.x, v2Mouse.y };
+  }
+
   EUIElementState GetElementState(const Rectangle& _oBounds, bool _bEnabled)
   {
     if (!_bEnabled)
       return EUIElementState::DISABLED;
 
-    Vector2 v2MousePos = GetMousePosition();
-    v2MousePos.x /= CGameManager::sm_uRenderFactor;
-    v2MousePos.y /= CGameManager::sm_uRenderFactor;
+    const Vector2 v2MousePos = GetVirtualMousePosition();
     if (!CheckCollisionPointRec(v2MousePos, _oBounds))
       return EUIElementState::NORMAL;
 
@@ -173,9 +177,7 @@ void CButton::Draw(const char* _pText, const CVector2D& _v2Position, const SUIBu
   const CVector2D v2Size = CalculateSize(pText, _oConfig);
   const Rectangle oBounds = ToRectangle(_v2Position, v2Size);
   m_eState = GetElementState(oBounds, _oConfig.m_bEnabled);
-  Vector2 v2MousePos = GetMousePosition();
-  v2MousePos.x /= CGameManager::sm_uRenderFactor;
-  v2MousePos.y /= CGameManager::sm_uRenderFactor;
+  const Vector2 v2MousePos = GetVirtualMousePosition();
   m_bPressed = _oConfig.m_bEnabled && CheckCollisionPointRec(v2MousePos, oBounds) &&
     IsMouseButtonReleased(MOUSE_BUTTON_LEFT);
 
@@ -233,9 +235,7 @@ void CCheckbox::Draw(const char* _pText, bool* _pbValue, const CVector2D& _v2Pos
   const Rectangle& oInteractionBounds = _bOnlyBox ? oBoxBounds : oHitBounds;
   const bool bEnabled = _oConfig.m_bEnabled && _pbValue;
   m_eState = GetElementState(oInteractionBounds, bEnabled);
-  Vector2 v2MousePos = GetMousePosition();
-  v2MousePos.x /= CGameManager::sm_uRenderFactor;
-  v2MousePos.y /= CGameManager::sm_uRenderFactor;
+  const Vector2 v2MousePos = GetVirtualMousePosition();
   m_bChanged = bEnabled && CheckCollisionPointRec(v2MousePos, oInteractionBounds) &&
     IsMouseButtonReleased(MOUSE_BUTTON_LEFT);
   if (m_bChanged)
@@ -294,9 +294,7 @@ void CInputText::Draw(std::string* _pText, const CVector2D& _v2Position, const S
   const Rectangle oBounds = ToRectangle(_v2Position, _oConfig.m_v2Size);
   const bool bEnabled = _oConfig.m_bEnabled && _pText;
   m_eState = GetElementState(oBounds, bEnabled);
-  Vector2 v2MousePos = GetMousePosition();
-  v2MousePos.x /= CGameManager::sm_uRenderFactor;
-  v2MousePos.y /= CGameManager::sm_uRenderFactor;
+  const Vector2 v2MousePos = GetVirtualMousePosition();
   const bool bClicked = bEnabled && CheckCollisionPointRec(v2MousePos, oBounds) &&
     IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
 

@@ -101,6 +101,16 @@ void CGameManager::Destroy()
   if (IsWindowReady())
   {
     UnloadRenderTexture(m_oRenderTarget);
+    if (m_spTriangle)
+      UnloadTexture(*m_spTriangle);
+    if (m_spSquare)
+      UnloadTexture(*m_spSquare);
+    if (m_spPentagon)
+      UnloadTexture(*m_spPentagon);
+    if (m_spCircle)
+      UnloadTexture(*m_spCircle);
+    if (m_spPotion)
+      UnloadTexture(*m_spPotion);
     m_spTriangle.reset();
     m_spSquare.reset();
     m_spPentagon.reset();
