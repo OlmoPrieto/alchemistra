@@ -498,7 +498,6 @@ namespace render
           else
             Check(result, "vkQueuePresentKHR");
           m_frame = (m_frame + 1) % kFrames;
-          ++m_debugFrames;
           ThrottleFrame();
         }
         catch (const std::exception &e)
@@ -796,7 +795,10 @@ namespace render
           return {};
         const size_t width = (size_t)image.width;
         const size_t height = (size_t)image.height;
-        if (width > std::numeric_limits<size_t>::max() / 4 / height || image.rgba.size() < width * height * 4)
+        if (width > std::numeric_limits<size_t>::max() / 4 / height)
+          return {};
+        const size_t pixelBytes = width * height * 4;
+        if (image.rgba.size() < pixelBytes)
           return {};
         TextureResource resource{};
         VkBuffer staging = VK_NULL_HANDLE;
@@ -805,13 +807,13 @@ namespace render
         {
           resource = CreateImageResource(image.width, image.height,
                                          VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, false);
-          CreateBuffer((VkDeviceSize)image.rgba.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+          CreateBuffer((VkDeviceSize)pixelBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, staging,
                        stagingMemory);
           void *mapped = nullptr;
-          Check(vkMapMemory(m_device, stagingMemory, 0, image.rgba.size(), 0, &mapped),
+          Check(vkMapMemory(m_device, stagingMemory, 0, (VkDeviceSize)pixelBytes, 0, &mapped),
                 "vkMapMemory texture staging");
-          std::memcpy(mapped, image.rgba.data(), image.rgba.size());
+          std::memcpy(mapped, image.rgba.data(), pixelBytes);
           vkUnmapMemory(m_device, stagingMemory);
           VkCommandBuffer command = BeginImmediate();
           TransitionImage(command, resource.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -980,7 +982,6 @@ namespace render
           Check(vkQueueSubmit(m_graphicsQueue, 1, &submit, m_renderTargetFence), "vkQueueSubmit render texture");
           m_renderTargetSubmitted = true;
           ++m_rtSubmitSerial;
-          ++m_debugFrames;
         }
         catch (const std::exception &e)
         {
@@ -1193,7 +1194,6 @@ namespace render
       void *m_renderTargetVertexMapped = nullptr;
       uint32_t m_imageIndex = 0, m_frame = 0;
       size_t m_vertexCount = 0, m_bufferOffset = 0;
-      uint32_t m_debugFrames = 0;
       uint64_t m_nextTexture = 0, m_nextShader = 0, m_activeShader = 0, m_batchTexture = 0;
       uint64_t m_activeRenderTarget = 0;
       Texture m_whiteTexture{};
@@ -2085,9 +2085,6 @@ namespace render
         VkBuffer oVertexBuffer = m_renderTargetRecording ? m_renderTargetVertexBuffer : m_vertexBuffers[m_frame];
         vkCmdBindVertexBuffers(m_activeCommand, 0, 1, &oVertexBuffer, &offset);
         SetViewportAndScissor();
-        if (m_debugFrames < 1)
-          std::cerr << "[vulkan-2d] vkCmdDraw vertexCount=" << m_vertexCount << " extent=" << m_targetExtent.width
-                    << 'x' << m_targetExtent.height << '\n';
         vkCmdDraw(m_activeCommand, (uint32_t)m_vertexCount, 1, 0, 0);
       }
       void Flush()
@@ -2096,10 +2093,6 @@ namespace render
           return;
         if (m_vertexCount != m_vertices.size())
           m_vertexCount = m_vertices.size();
-        const bool bReportDebugFrame = m_debugFrames < 1;
-        if (bReportDebugFrame)
-          std::cerr << "[vulkan-2d] Flush queued=" << m_vertices.size() << " tracked=" << m_vertexCount
-                    << " texture=" << m_batchTexture << '\n';
         // Upload all compatible queued vertices contiguously, then issue one draw for the whole batch.
         const size_t size = m_vertices.size() * sizeof(Vertex);
         if (m_bufferOffset > kVertexBufferBytes || size > kVertexBufferBytes - m_bufferOffset)
