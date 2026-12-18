@@ -1,9 +1,13 @@
+#ifdef _WIN32
 #define NOMINMAX
 #define GLFW_EXPOSE_NATIVE_WIN32
-#define GLFW_EXPOSE_NATIVE_WGL
+#define GLFW_EXPOSE_NATIVE_WGL // Required by bundled GLFW 3.1.1 glfw3native.h even when using GLFW_NO_API.
 #define VK_USE_PLATFORM_WIN32_KHR
+#endif
 #include <GLFW/glfw3.h>
+#ifdef _WIN32
 #include <GLFW/glfw3native.h>
+#endif
 #ifdef DrawText
 #undef DrawText
 #endif
@@ -78,6 +82,7 @@ namespace render
     std::vector<char> ReadFile(const std::string &path)
     {
       std::ifstream file(path, std::ios::binary | std::ios::ate);
+#ifdef _WIN32
       if (!file)
       {
         wchar_t executable[MAX_PATH]{};
@@ -85,6 +90,7 @@ namespace render
         if (length)
           file.open((std::filesystem::path(executable).parent_path() / path), std::ios::binary | std::ios::ate);
       }
+#endif
       if (!file)
         throw std::runtime_error("Cannot open file: " + path);
       const auto size = file.tellg();
@@ -117,6 +123,7 @@ namespace render
       VkImageView view = VK_NULL_HANDLE;
       VkSampler sampler = VK_NULL_HANDLE;
       VkDescriptorSet descriptor = VK_NULL_HANDLE;
+      VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
       VkFramebuffer framebuffer = VK_NULL_HANDLE;
       VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
       int width = 0;
@@ -138,6 +145,7 @@ namespace render
       float width, height, renderTargetFlip, time;
       float user[28];
     };
+    static_assert(sizeof(PushData) <= 128, "PushData exceeds the Vulkan guaranteed minimum 128-byte push constant limit");
 
     struct DeferredDelete
     {
@@ -236,11 +244,10 @@ namespace render
           m_textures.clear();
           m_whiteTexture = {};
           m_fontTexture = {};
-          if (m_descriptorPool)
-          {
-            vkDestroyDescriptorPool(m_device, m_descriptorPool, nullptr);
-            m_descriptorPool = VK_NULL_HANDLE;
-          }
+          for (VkDescriptorPool pool : m_descriptorPools)
+            if (pool)
+              vkDestroyDescriptorPool(m_device, pool, nullptr);
+          m_descriptorPools.clear();
           for (uint32_t i = 0; i < kFrames; ++i)
           {
             if (m_vertexBuffers[i])
@@ -253,11 +260,7 @@ namespace render
               vkUnmapMemory(m_device, m_vertexMemory[i]);
               m_vertexMapped[i] = nullptr;
             }
-            if (m_vertexMemory[i])
-            {
-              vkFreeMemory(m_device, m_vertexMemory[i], nullptr);
-              m_vertexMemory[i] = VK_NULL_HANDLE;
-            }
+            FreeDeviceMemory(m_vertexMemory[i]);
             if (m_fences[i])
             {
               vkDestroyFence(m_device, m_fences[i], nullptr);
@@ -280,11 +283,7 @@ namespace render
             vkUnmapMemory(m_device, m_renderTargetVertexMemory);
             m_renderTargetVertexMapped = nullptr;
           }
-          if (m_renderTargetVertexMemory)
-          {
-            vkFreeMemory(m_device, m_renderTargetVertexMemory, nullptr);
-            m_renderTargetVertexMemory = VK_NULL_HANDLE;
-          }
+          FreeDeviceMemory(m_renderTargetVertexMemory);
           if (m_renderTargetFence)
           {
             vkDestroyFence(m_device, m_renderTargetFence, nullptr);
@@ -367,6 +366,9 @@ namespace render
           m_completedScreenSerial = 0;
           m_rtSubmitSerial = 0;
           m_completedRtSerial = 0;
+          m_liveMemoryAllocations = 0;
+          m_maxMemoryAllocations = 4096;
+          m_memoryWarned = false;
           for (uint64_t &serial : m_slotSerial)
             serial = 0;
         }
@@ -824,8 +826,7 @@ namespace render
           EndImmediate(command);
           vkDestroyBuffer(m_device, staging, nullptr);
           staging = VK_NULL_HANDLE;
-          vkFreeMemory(m_device, stagingMemory, nullptr);
-          stagingMemory = VK_NULL_HANDLE;
+          FreeDeviceMemory(stagingMemory);
           CreateSampler(resource, Filter::Linear);
           CreateDescriptor(resource);
           const uint64_t id = ++m_nextTexture;
@@ -836,8 +837,7 @@ namespace render
         {
           if (staging)
             vkDestroyBuffer(m_device, staging, nullptr);
-          if (stagingMemory)
-            vkFreeMemory(m_device, stagingMemory, nullptr);
+          FreeDeviceMemory(stagingMemory);
           DestroyTextureResource(resource);
           std::cerr << "[Vulkan] CreateTexture error: " << e.what() << '\n';
           return {};
@@ -1051,8 +1051,8 @@ namespace render
           }
           catch (...)
           {
-            if (updated.descriptor && m_descriptorPool)
-              vkFreeDescriptorSets(m_device, m_descriptorPool, 1, &updated.descriptor);
+            if (updated.descriptor && updated.descriptorPool)
+              vkFreeDescriptorSets(m_device, updated.descriptorPool, 1, &updated.descriptor);
             if (updated.sampler)
               vkDestroySampler(m_device, updated.sampler, nullptr);
             throw;
@@ -1060,8 +1060,10 @@ namespace render
           DeferredDelete retired{};
           retired.texture.sampler = it->second.sampler;
           retired.texture.descriptor = it->second.descriptor;
+          retired.texture.descriptorPool = it->second.descriptorPool;
           it->second.sampler = updated.sampler;
           it->second.descriptor = updated.descriptor;
+          it->second.descriptorPool = updated.descriptorPool;
           EnqueueDeferredDelete(std::move(retired));
         }
         catch (const std::exception &e)
@@ -1141,6 +1143,7 @@ namespace render
       static constexpr uint32_t kFrames = 2;
       static constexpr size_t kMaxBatchVertices = 131072;
       static constexpr uint64_t kVertexBufferBytes = sizeof(Vertex) * kMaxBatchVertices;
+      static constexpr uint32_t kDescriptorPoolChunkSize = 1024;
       GLFWwindow *m_window = nullptr;
       bool m_glfwReady = false, m_ready = false, m_recording = false, m_renderTargetRecording = false,
            m_targetFlip = false;
@@ -1160,7 +1163,7 @@ namespace render
       std::vector<VkFramebuffer> m_framebuffers;
       VkRenderPass m_screenRenderPass = VK_NULL_HANDLE, m_targetRenderPass = VK_NULL_HANDLE;
       VkDescriptorSetLayout m_descriptorLayout = VK_NULL_HANDLE;
-      VkDescriptorPool m_descriptorPool = VK_NULL_HANDLE;
+      std::vector<VkDescriptorPool> m_descriptorPools;
       VkPipelineLayout m_pipelineLayout = VK_NULL_HANDLE, m_triangleLayout = VK_NULL_HANDLE;
       std::array<VkPipeline, 3> m_pipelines{};
       std::array<VkPipeline, 3> m_targetPipelines{};
@@ -1176,6 +1179,8 @@ namespace render
       uint64_t m_screenSubmitSerial = 0, m_completedScreenSerial = 0;
       uint64_t m_rtSubmitSerial = 0, m_completedRtSerial = 0;
       uint64_t m_slotSerial[kFrames]{};
+      uint32_t m_liveMemoryAllocations = 0, m_maxMemoryAllocations = 4096;
+      bool m_memoryWarned = false;
       std::deque<DeferredDelete> m_deferredDeletes;
       VkBuffer m_vertexBuffers[kFrames]{};
       VkDeviceMemory m_vertexMemory[kFrames]{};
@@ -1245,6 +1250,28 @@ namespace render
         Check(vkQueueWaitIdle(m_graphicsQueue), "vkQueueWaitIdle immediate");
         vkFreeCommandBuffers(m_device, m_commandPool, 1, &cmd);
       }
+      void AllocateDeviceMemory(const VkMemoryAllocateInfo &alloc, VkDeviceMemory &outMemory, const char *operation)
+      {
+        Check(vkAllocateMemory(m_device, &alloc, nullptr, &outMemory), operation);
+        ++m_liveMemoryAllocations;
+        if (!m_memoryWarned && m_maxMemoryAllocations > 0 &&
+            m_liveMemoryAllocations >= (m_maxMemoryAllocations * 3u) / 4u)
+        {
+          m_memoryWarned = true;
+          std::cerr << "[Vulkan] Warning: live device memory allocations (" << m_liveMemoryAllocations
+                    << ") reached 75% of device limit (" << m_maxMemoryAllocations
+                    << "); consider texture atlasing or a sub-allocator\n";
+        }
+      }
+      void FreeDeviceMemory(VkDeviceMemory &memory)
+      {
+        if (!memory)
+          return;
+        vkFreeMemory(m_device, memory, nullptr);
+        memory = VK_NULL_HANDLE;
+        if (m_liveMemoryAllocations > 0)
+          --m_liveMemoryAllocations;
+      }
       void CreateBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, VkBuffer &buffer,
                         VkDeviceMemory &memory)
       {
@@ -1262,17 +1289,15 @@ namespace render
           VkMemoryAllocateInfo alloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
           alloc.allocationSize = req.size;
           alloc.memoryTypeIndex = FindMemoryType(req.memoryTypeBits, properties);
-          Check(vkAllocateMemory(m_device, &alloc, nullptr, &memory), "vkAllocateMemory buffer");
+          AllocateDeviceMemory(alloc, memory, "vkAllocateMemory buffer");
           Check(vkBindBufferMemory(m_device, buffer, memory, 0), "vkBindBufferMemory");
         }
         catch (...)
         {
           if (buffer)
             vkDestroyBuffer(m_device, buffer, nullptr);
-          if (memory)
-            vkFreeMemory(m_device, memory, nullptr);
+          FreeDeviceMemory(memory);
           buffer = VK_NULL_HANDLE;
-          memory = VK_NULL_HANDLE;
           throw;
         }
       }
@@ -1311,7 +1336,7 @@ namespace render
           VkMemoryAllocateInfo alloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
           alloc.allocationSize = req.size;
           alloc.memoryTypeIndex = FindMemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-          Check(vkAllocateMemory(m_device, &alloc, nullptr, &r.memory), "vkAllocateMemory image");
+          AllocateDeviceMemory(alloc, r.memory, "vkAllocateMemory image");
           Check(vkBindImageMemory(m_device, r.image, r.memory, 0), "vkBindImageMemory");
           VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
           view.image = r.image;
@@ -1357,13 +1382,41 @@ namespace render
         info.maxLod = 0.0f;
         Check(vkCreateSampler(m_device, &info, nullptr, &r.sampler), "vkCreateSampler");
       }
+      VkDescriptorPool CreateDescriptorPoolChunk()
+      {
+        VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kDescriptorPoolChunkSize};
+        VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+        pool.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+        pool.maxSets = kDescriptorPoolChunkSize;
+        pool.poolSizeCount = 1;
+        pool.pPoolSizes = &size;
+        VkDescriptorPool created = VK_NULL_HANDLE;
+        Check(vkCreateDescriptorPool(m_device, &pool, nullptr, &created), "vkCreateDescriptorPool");
+        m_descriptorPools.push_back(created);
+        return created;
+      }
       void CreateDescriptor(TextureResource &r)
       {
         VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-        alloc.descriptorPool = m_descriptorPool;
         alloc.descriptorSetCount = 1;
         alloc.pSetLayouts = &m_descriptorLayout;
+        for (auto it = m_descriptorPools.rbegin(); it != m_descriptorPools.rend(); ++it)
+        {
+          alloc.descriptorPool = *it;
+          const VkResult result = vkAllocateDescriptorSets(m_device, &alloc, &r.descriptor);
+          if (result == VK_SUCCESS)
+          {
+            r.descriptorPool = *it;
+            UpdateDescriptor(r);
+            return;
+          }
+          if (result != VK_ERROR_OUT_OF_POOL_MEMORY && result != VK_ERROR_FRAGMENTED_POOL)
+            Check(result, "vkAllocateDescriptorSets");
+        }
+        VkDescriptorPool freshPool = CreateDescriptorPoolChunk();
+        alloc.descriptorPool = freshPool;
         Check(vkAllocateDescriptorSets(m_device, &alloc, &r.descriptor), "vkAllocateDescriptorSets");
+        r.descriptorPool = freshPool;
         UpdateDescriptor(r);
       }
       void UpdateDescriptor(TextureResource &r)
@@ -1384,16 +1437,15 @@ namespace render
       {
         if (r.framebuffer)
           vkDestroyFramebuffer(m_device, r.framebuffer, nullptr);
-        if (r.descriptor && m_descriptorPool)
-          vkFreeDescriptorSets(m_device, m_descriptorPool, 1, &r.descriptor);
+        if (r.descriptor && r.descriptorPool)
+          vkFreeDescriptorSets(m_device, r.descriptorPool, 1, &r.descriptor);
         if (r.sampler)
           vkDestroySampler(m_device, r.sampler, nullptr);
         if (r.view)
           vkDestroyImageView(m_device, r.view, nullptr);
         if (r.image)
           vkDestroyImage(m_device, r.image, nullptr);
-        if (r.memory)
-          vkFreeMemory(m_device, r.memory, nullptr);
+        FreeDeviceMemory(r.memory);
         r = {};
       }
       void CreateWhiteTexture()
@@ -1406,6 +1458,14 @@ namespace render
         m_fontTexture = CreateTexture(BuildDefaultFontAtlasImage());
         SetTextureFilter(m_fontTexture, Filter::Nearest);
       }
+      std::vector<const char *> GetRequiredInstanceExtensions() const
+      {
+#ifdef _WIN32
+        return {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
+#else
+        throw std::runtime_error("Vulkan surface extensions are not configured for this platform yet");
+#endif
+      }
       void CreateInstance()
       {
         VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
@@ -1414,7 +1474,7 @@ namespace render
         app.pEngineName = "Alchemistra Render";
         app.engineVersion = VK_MAKE_VERSION(1, 0, 0);
         app.apiVersion = VK_API_VERSION_1_0;
-        std::vector<const char *> extensions = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
+        std::vector<const char *> extensions = GetRequiredInstanceExtensions();
         std::vector<const char *> layers;
         VkDebugUtilsMessengerCreateInfoEXT debugInfo{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
 #ifdef _DEBUG
@@ -1457,10 +1517,14 @@ namespace render
       }
       void CreateSurface()
       {
+#ifdef _WIN32
         VkWin32SurfaceCreateInfoKHR info{VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR};
         info.hwnd = glfwGetWin32Window(m_window);
         info.hinstance = GetModuleHandleW(nullptr);
         Check(vkCreateWin32SurfaceKHR(m_instance, &info, nullptr, &m_surface), "vkCreateWin32SurfaceKHR");
+#else
+        throw std::runtime_error("Vulkan surface creation is not implemented for this platform yet");
+#endif
       }
       QueueFamilies FindQueues(VkPhysicalDevice device)
       {
@@ -1471,34 +1535,77 @@ namespace render
         vkGetPhysicalDeviceQueueFamilyProperties(device, &count, props.data());
         for (uint32_t i = 0; i < count; ++i)
         {
-          if (props[i].queueFlags & VK_QUEUE_GRAPHICS_BIT)
-            q.graphics = i;
+          const bool hasGraphics = (props[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0;
           VkBool32 supported = VK_FALSE;
           Check(vkGetPhysicalDeviceSurfaceSupportKHR(device, i, m_surface, &supported),
                 "vkGetPhysicalDeviceSurfaceSupportKHR");
-          if (supported)
+          if (hasGraphics && supported)
+            return {i, i};
+          if (hasGraphics && q.graphics == UINT32_MAX)
+            q.graphics = i;
+          if (supported && q.present == UINT32_MAX)
             q.present = i;
         }
         return q;
+      }
+      bool SupportsSwapchainExtension(VkPhysicalDevice device) const
+      {
+        uint32_t extCount = 0;
+        if (vkEnumerateDeviceExtensionProperties(device, nullptr, &extCount, nullptr) != VK_SUCCESS || extCount == 0)
+          return false;
+        std::vector<VkExtensionProperties> extensions(extCount);
+        if (vkEnumerateDeviceExtensionProperties(device, nullptr, &extCount, extensions.data()) != VK_SUCCESS)
+          return false;
+        return std::any_of(extensions.begin(), extensions.end(), [](const VkExtensionProperties &ext) {
+          return std::strcmp(ext.extensionName, VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0;
+        });
       }
       void SelectPhysicalDevice()
       {
         uint32_t count = 0;
         Check(vkEnumeratePhysicalDevices(m_instance, &count, nullptr), "vkEnumeratePhysicalDevices");
+        if (count == 0)
+          throw std::runtime_error("No Vulkan physical devices found");
         std::vector<VkPhysicalDevice> devices(count);
         Check(vkEnumeratePhysicalDevices(m_instance, &count, devices.data()), "vkEnumeratePhysicalDevices list");
+        int bestScore = -1;
+        VkPhysicalDeviceProperties bestProps{};
         for (auto d : devices)
         {
+          if (!SupportsSwapchainExtension(d))
+            continue;
           QueueFamilies q = FindQueues(d);
-          if (q.graphics != UINT32_MAX && q.present != UINT32_MAX)
+          if (q.graphics == UINT32_MAX || q.present == UINT32_MAX)
+            continue;
+          uint32_t formatCount = 0, presentModeCount = 0;
+          if (vkGetPhysicalDeviceSurfaceFormatsKHR(d, m_surface, &formatCount, nullptr) != VK_SUCCESS ||
+              formatCount == 0)
+            continue;
+          if (vkGetPhysicalDeviceSurfacePresentModesKHR(d, m_surface, &presentModeCount, nullptr) != VK_SUCCESS ||
+              presentModeCount == 0)
+            continue;
+          VkPhysicalDeviceProperties props{};
+          vkGetPhysicalDeviceProperties(d, &props);
+          int score = 100;
+          if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)
+            score = 1000;
+          else if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU)
+            score = 500;
+          else if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU)
+            score = 200;
+          if (q.graphics == q.present)
+            score += 50;
+          if (score > bestScore)
           {
+            bestScore = score;
             m_physical = d;
             m_families = q;
-            break;
+            bestProps = props;
           }
         }
         if (!m_physical)
-          throw std::runtime_error("No Vulkan device supports graphics and presentation");
+          throw std::runtime_error("No Vulkan device supports graphics, presentation, and swapchain");
+        m_maxMemoryAllocations = bestProps.limits.maxMemoryAllocationCount;
       }
       void CreateLogicalDevice()
       {
@@ -1579,7 +1686,19 @@ namespace render
         info.imageArrayLayers = 1;
         info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
         info.preTransform = caps.currentTransform;
-        info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+        VkCompositeAlphaFlagBitsKHR compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+        const VkCompositeAlphaFlagBitsKHR preferredAlpha[] = {
+            VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR,
+            VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR, VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR};
+        for (VkCompositeAlphaFlagBitsKHR candidate : preferredAlpha)
+        {
+          if (caps.supportedCompositeAlpha & candidate)
+          {
+            compositeAlpha = candidate;
+            break;
+          }
+        }
+        info.compositeAlpha = compositeAlpha;
         info.presentMode = presentMode;
         info.clipped = VK_TRUE;
         uint32_t familyIds[] = {m_families.graphics, m_families.present};
@@ -1673,13 +1792,7 @@ namespace render
         layout.pBindings = &binding;
         Check(vkCreateDescriptorSetLayout(m_device, &layout, nullptr, &m_descriptorLayout),
               "vkCreateDescriptorSetLayout");
-        VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4096};
-        VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-        pool.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-        pool.maxSets = 4096;
-        pool.poolSizeCount = 1;
-        pool.pPoolSizes = &size;
-        Check(vkCreateDescriptorPool(m_device, &pool, nullptr, &m_descriptorPool), "vkCreateDescriptorPool");
+        CreateDescriptorPoolChunk();
       }
       VkShaderModule CreateShaderModule(const std::string &path)
       {
