@@ -10,6 +10,9 @@ namespace render
     bool s_bInitialized = false;
     bool s_bFrameOpen = false;
     Backend s_eSelectedBackend = Backend::Vulkan;
+#ifdef __ANDROID__
+    ::android_app *s_pAndroidApp = nullptr;
+#endif
   }
 
   void SelectBackend(Backend eBackend)
@@ -259,4 +262,14 @@ namespace render
   {
     return s_bInitialized;
   }
+#ifdef __ANDROID__
+  void SetAndroidApp(::android_app *pApp)
+  {
+    s_pAndroidApp = pApp;
+  }
+  ::android_app *GetAndroidApp()
+  {
+    return s_pAndroidApp;
+  }
+#endif
 } // namespace render

@@ -4,6 +4,10 @@
 
 #include <string>
 
+#ifdef __ANDROID__
+struct android_app;
+#endif
+
 namespace render
 {
   bool WindowShouldClose();
@@ -24,4 +28,8 @@ namespace render
   int GetCharPressed();
   const char *GetClipboardText();
   bool IsWindowReady();
+#ifdef __ANDROID__
+  void SetAndroidApp(::android_app *pApp);
+  ::android_app *GetAndroidApp();
+#endif
 } // namespace render

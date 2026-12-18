@@ -1,3 +1,4 @@
+#if defined(_WIN32) || defined(__ANDROID__)
 #ifdef _WIN32
 #define NOMINMAX
 #define GLFW_EXPOSE_NATIVE_WIN32
@@ -8,9 +9,18 @@
 #ifdef DrawText
 #undef DrawText
 #endif
+#elif defined(__ANDROID__)
+#define VK_USE_PLATFORM_ANDROID_KHR
+#include <android/log.h>
+#include <android/looper.h>
+#include <android/native_window.h>
+#include <android_native_app_glue.h>
+#endif
 #include <vulkan/vulkan.h>
 
 #include "render/RenderDevice.h"
+#include "render/Texture.h"
+#include "render/Window.h"
 #include "../../core/DefaultFont.h"
 
 #include <algorithm>
@@ -20,8 +30,6 @@
 #include <cmath>
 #include <cstring>
 #include <deque>
-#include <filesystem>
-#include <fstream>
 #include <iostream>
 #include <limits>
 #include <map>
@@ -41,7 +49,7 @@ namespace render
         throw std::runtime_error(std::string(operation) + " failed (VkResult " + std::to_string(result) + ")");
     }
 
-#ifdef _DEBUG
+#if defined(_DEBUG) || (defined(__ANDROID__) && !defined(NDEBUG))
     bool HasInstanceLayer(const char *name)
     {
       uint32_t count = 0;
@@ -73,33 +81,23 @@ namespace render
                                                            const VkDebugUtilsMessengerCallbackDataEXT *data, void *)
     {
       if (severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT)
-        std::cerr << "[Vulkan validation] " << (data && data->pMessage ? data->pMessage : "(no message)") << '\n';
+      {
+        const char *pMessage = (data && data->pMessage) ? data->pMessage : "(no message)";
+#ifdef __ANDROID__
+        __android_log_print(ANDROID_LOG_WARN, "AlchemistraVulkan", "[Vulkan validation] %s", pMessage);
+#else
+        std::cerr << "[Vulkan validation] " << pMessage << '\n';
+#endif
+      }
       return VK_FALSE;
     }
 #endif
 
-    std::vector<char> ReadFile(const std::string &path)
+    std::vector<uint8_t> ReadFile(const std::string &path)
     {
-      std::ifstream file(path, std::ios::binary | std::ios::ate);
-#ifdef _WIN32
-      if (!file)
-      {
-        wchar_t executable[MAX_PATH]{};
-        DWORD length = GetModuleFileNameW(nullptr, executable, MAX_PATH);
-        if (length)
-          file.open((std::filesystem::path(executable).parent_path() / path), std::ios::binary | std::ios::ate);
-      }
-#endif
-      if (!file)
+      std::vector<uint8_t> bytes;
+      if (!ReadAssetBytes(path, bytes) || bytes.empty())
         throw std::runtime_error("Cannot open file: " + path);
-      const auto size = file.tellg();
-      if (size <= 0)
-        throw std::runtime_error("Empty file: " + path);
-      std::vector<char> bytes((size_t)size);
-      file.seekg(0);
-      file.read(bytes.data(), (std::streamsize)bytes.size());
-      if (!file)
-        throw std::runtime_error("Could not read file: " + path);
       return bytes;
     }
 
@@ -166,8 +164,9 @@ namespace render
       {
         try
         {
-          // Keep the GLFW window free of an implicit OpenGL context; Vulkan owns all presentation resources.
           m_windowDesc = desc;
+#ifdef _WIN32
+          // Keep the GLFW window free of an implicit OpenGL context; Vulkan owns all presentation resources.
           if (!glfwInit())
             throw std::runtime_error("glfwInit failed");
           m_glfwReady = true;
@@ -183,6 +182,22 @@ namespace render
             if (self && codepoint)
               self->m_charQueue.push_back((int)codepoint);
           });
+#elif defined(__ANDROID__)
+          m_pAndroidApp = GetAndroidApp();
+          if (!m_pAndroidApp)
+            throw std::runtime_error("Android android_app pointer was not set before Vulkan initialization");
+          m_bAndroidDestroyRequested = m_pAndroidApp->destroyRequested != 0;
+          m_bAndroidSurfaceDirty = false;
+          m_bAndroidSwapchainDirty = false;
+          m_pAndroidApp->userData = this;
+          m_pAndroidApp->onAppCmd = OnAndroidAppCmd;
+          m_pAndroidApp->onInputEvent = OnAndroidInputEvent;
+          m_pAndroidWindow = m_pAndroidApp->window;
+          while (!m_pAndroidWindow && !WindowShouldClose())
+            PumpAndroidEvents(true);
+          if (!m_pAndroidWindow)
+            throw std::runtime_error("Android native window was destroyed before Vulkan initialization");
+#endif
           m_started = std::chrono::steady_clock::now();
           m_lastFrame = m_started;
           CreateInstance();
@@ -207,7 +222,11 @@ namespace render
         }
         catch (const std::exception &e)
         {
+#ifdef __ANDROID__
+          __android_log_print(ANDROID_LOG_ERROR, "AlchemistraVulkan", "Vulkan initialization: %s", e.what());
+#else
           std::cerr << "Vulkan initialization: " << e.what() << '\n';
+#endif
           Shutdown();
           return false;
         }
@@ -390,17 +409,30 @@ namespace render
           vkDestroyInstance(m_instance, nullptr);
           m_instance = VK_NULL_HANDLE;
         }
+#ifdef _WIN32
         if (m_window)
           glfwDestroyWindow(m_window);
         m_window = nullptr;
         if (m_glfwReady)
           glfwTerminate();
         m_glfwReady = false;
+#elif defined(__ANDROID__)
+        if (m_pAndroidApp && m_pAndroidApp->userData == this)
+        {
+          m_pAndroidApp->onAppCmd = nullptr;
+          m_pAndroidApp->onInputEvent = nullptr;
+          m_pAndroidApp->userData = nullptr;
+        }
+        m_pAndroidWindow = nullptr;
+        m_pAndroidApp = nullptr;
+        m_bAndroidSurfaceDirty = false;
+        m_bAndroidSwapchainDirty = false;
+#endif
       }
 
       bool BeginFrame(Color clear) override
       {
-        if (!m_ready || glfwWindowShouldClose(m_window))
+        if (!m_ready || WindowShouldClose())
           return false;
         if (m_recording)
         {
@@ -410,6 +442,7 @@ namespace render
         }
         try
         {
+#ifdef _WIN32
           // Minimized windows have no drawable pixels; wait for a resize/restore event without rebuilding at 0x0.
           int framebufferWidth = 0, framebufferHeight = 0;
           glfwGetFramebufferSize(m_window, &framebufferWidth, &framebufferHeight);
@@ -420,6 +453,20 @@ namespace render
             glfwWaitEvents();
             glfwGetFramebufferSize(m_window, &framebufferWidth, &framebufferHeight);
           }
+#elif defined(__ANDROID__)
+          if (!m_pAndroidWindow)
+            return false;
+          if (m_bAndroidSurfaceDirty || m_bAndroidSwapchainDirty || !m_surface || !m_swapchain)
+          {
+            const bool bNeedSurface = m_bAndroidSurfaceDirty || !m_surface;
+            m_bAndroidSurfaceDirty = false;
+            m_bAndroidSwapchainDirty = false;
+            if (!RecreateSwapchain(bNeedSurface))
+              return false;
+          }
+          if (ANativeWindow_getWidth(m_pAndroidWindow) <= 0 || ANativeWindow_getHeight(m_pAndroidWindow) <= 0)
+            return false;
+#endif
           // The frame fence protects this slot's command buffer and mapped vertex buffer from reuse.
           const VkResult acquire = vkWaitForFences(m_device, 1, &m_fences[m_frame], VK_TRUE, UINT64_MAX);
           Check(acquire, "vkWaitForFences");
@@ -452,7 +499,11 @@ namespace render
         }
         catch (const std::exception &e)
         {
+#ifdef __ANDROID__
+          __android_log_print(ANDROID_LOG_ERROR, "AlchemistraVulkan", "[Vulkan] BeginFrame error: %s", e.what());
+#else
           std::cerr << "[Vulkan] BeginFrame error: " << e.what() << '\n';
+#endif
           m_recording = false;
           m_activeCommand = VK_NULL_HANDLE;
           m_vertices.clear();
@@ -499,7 +550,11 @@ namespace render
         }
         catch (const std::exception &e)
         {
+#ifdef __ANDROID__
+          __android_log_print(ANDROID_LOG_ERROR, "AlchemistraVulkan", "[Vulkan] EndFrame error: %s", e.what());
+#else
           std::cerr << "[Vulkan] EndFrame error: " << e.what() << '\n';
+#endif
         }
         m_recording = false;
         m_activeCommand = VK_NULL_HANDLE;
@@ -517,7 +572,11 @@ namespace render
 
       bool WindowShouldClose() const override
       {
+#ifdef _WIN32
         return !m_window || glfwWindowShouldClose(m_window);
+#elif defined(__ANDROID__)
+        return !m_pAndroidApp || m_bAndroidDestroyRequested || m_pAndroidApp->destroyRequested != 0;
+#endif
       }
       void PollEvents() override
       {
@@ -525,6 +584,7 @@ namespace render
           m_keyPrevious[i] = m_keyDown[i];
         for (size_t i = 0; i < m_mouseDown.size(); ++i)
           m_mousePrevious[i] = m_mouseDown[i];
+#ifdef _WIN32
         glfwPollEvents();
         for (size_t i = 0; i < m_keyDown.size(); ++i)
         {
@@ -568,6 +628,10 @@ namespace render
         }
         for (int i = 0; i < (int)m_mouseDown.size(); ++i)
           m_mouseDown[i] = glfwGetMouseButton(m_window, i) == GLFW_PRESS;
+#elif defined(__ANDROID__)
+        // Block while backgrounded so the native loop does not spin without an active surface.
+        PumpAndroidEvents(!m_pAndroidWindow && !WindowShouldClose());
+#endif
       }
       float GetFrameTime() const override
       {
@@ -579,24 +643,48 @@ namespace render
       }
       int GetScreenWidth() const override
       {
+#ifdef _WIN32
         int w = 0, h = 0;
         if (m_window)
           glfwGetWindowSize(m_window, &w, &h);
         return w > 0 ? w : m_windowDesc.width;
+#elif defined(__ANDROID__)
+        if (m_pAndroidWindow)
+        {
+          const int iWidth = ANativeWindow_getWidth(m_pAndroidWindow);
+          if (iWidth > 0)
+            return iWidth;
+        }
+        return m_extent.width > 0 ? (int)m_extent.width : m_windowDesc.width;
+#endif
       }
       int GetScreenHeight() const override
       {
+#ifdef _WIN32
         int w = 0, h = 0;
         if (m_window)
           glfwGetWindowSize(m_window, &w, &h);
         return h > 0 ? h : m_windowDesc.height;
+#elif defined(__ANDROID__)
+        if (m_pAndroidWindow)
+        {
+          const int iHeight = ANativeWindow_getHeight(m_pAndroidWindow);
+          if (iHeight > 0)
+            return iHeight;
+        }
+        return m_extent.height > 0 ? (int)m_extent.height : m_windowDesc.height;
+#endif
       }
       Vec2 GetMousePosition() const override
       {
+#ifdef _WIN32
         double x = 0, y = 0;
         if (m_window)
           glfwGetCursorPos(m_window, &x, &y);
         return {(float)x, (float)y};
+#elif defined(__ANDROID__)
+        return m_v2PointerPosition;
+#endif
       }
       bool IsKeyPressed(Key key) const override
       {
@@ -633,13 +721,21 @@ namespace render
       }
       const char *GetClipboardText() const override
       {
+#ifdef _WIN32
         const char *text = m_window ? glfwGetClipboardString(m_window) : nullptr;
         return text ? text : "";
+#else
+        return "";
+#endif
       }
       void SetClipboardText(const char *text) override
       {
+#ifdef _WIN32
         if (m_window)
           glfwSetClipboardString(m_window, text ? text : "");
+#else
+        (void)text;
+#endif
       }
       void SetTargetFPS(unsigned int fps) override
       {
@@ -647,12 +743,22 @@ namespace render
       }
       void CloseWindow() override
       {
+#ifdef _WIN32
         if (m_window)
           glfwSetWindowShouldClose(m_window, GL_TRUE);
+#elif defined(__ANDROID__)
+        m_bAndroidDestroyRequested = true;
+        if (m_pAndroidApp && m_pAndroidApp->activity)
+          ANativeActivity_finish(m_pAndroidApp->activity);
+#endif
       }
       void *NativeWindow() const override
       {
+#ifdef _WIN32
         return m_window;
+#elif defined(__ANDROID__)
+        return m_pAndroidWindow;
+#endif
       }
 
       void DrawRect(Rect rect, Color color, float radius = 0.0f, float border = 0.0f) override
@@ -1145,9 +1251,18 @@ namespace render
       static constexpr size_t kMaxBatchVertices = 131072;
       static constexpr uint64_t kVertexBufferBytes = sizeof(Vertex) * kMaxBatchVertices;
       static constexpr uint32_t kDescriptorPoolChunkSize = 1024;
+#ifdef _WIN32
       GLFWwindow *m_window = nullptr;
-      bool m_glfwReady = false, m_ready = false, m_recording = false, m_renderTargetRecording = false,
-           m_targetFlip = false;
+      bool m_glfwReady = false;
+#elif defined(__ANDROID__)
+      ::android_app *m_pAndroidApp = nullptr;
+      ANativeWindow *m_pAndroidWindow = nullptr;
+      bool m_bAndroidDestroyRequested = false;
+      bool m_bAndroidSurfaceDirty = false;
+      bool m_bAndroidSwapchainDirty = false;
+      Vec2 m_v2PointerPosition{};
+#endif
+      bool m_ready = false, m_recording = false, m_renderTargetRecording = false, m_targetFlip = false;
       WindowDesc m_windowDesc{};
       VkInstance m_instance = VK_NULL_HANDLE;
       VkDebugUtilsMessengerEXT m_debugMessenger = VK_NULL_HANDLE;
@@ -1462,6 +1577,8 @@ namespace render
       {
 #ifdef _WIN32
         return {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
+#elif defined(__ANDROID__)
+        return {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_ANDROID_SURFACE_EXTENSION_NAME};
 #else
         throw std::runtime_error("Vulkan surface extensions are not configured for this platform yet");
 #endif
@@ -1477,7 +1594,7 @@ namespace render
         std::vector<const char *> extensions = GetRequiredInstanceExtensions();
         std::vector<const char *> layers;
         VkDebugUtilsMessengerCreateInfoEXT debugInfo{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
-#ifdef _DEBUG
+#if defined(_DEBUG) || (defined(__ANDROID__) && !defined(NDEBUG))
         const char *validationLayer = "VK_LAYER_KHRONOS_validation";
         if (HasInstanceLayer(validationLayer) && HasInstanceExtension(VK_EXT_DEBUG_UTILS_EXTENSION_NAME))
         {
@@ -1489,7 +1606,12 @@ namespace render
                                   VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
                                   VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
           debugInfo.pfnUserCallback = ReportValidationMessage;
+#ifdef __ANDROID__
+          __android_log_print(ANDROID_LOG_INFO, "AlchemistraVulkan",
+                              "[Vulkan] Validation layer enabled for this Debug build.");
+#else
           std::cerr << "[Vulkan] Validation layer enabled for this Debug build.\n";
+#endif
         }
 #endif
         VkInstanceCreateInfo info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
@@ -1498,12 +1620,12 @@ namespace render
         info.ppEnabledLayerNames = layers.data();
         info.enabledExtensionCount = (uint32_t)extensions.size();
         info.ppEnabledExtensionNames = extensions.data();
-#ifdef _DEBUG
+#if defined(_DEBUG) || (defined(__ANDROID__) && !defined(NDEBUG))
         if (!layers.empty())
           info.pNext = &debugInfo;
 #endif
         Check(vkCreateInstance(&info, nullptr, &m_instance), "vkCreateInstance");
-#ifdef _DEBUG
+#if defined(_DEBUG) || (defined(__ANDROID__) && !defined(NDEBUG))
         if (!layers.empty())
         {
           auto createDebugMessenger = reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(
@@ -1522,6 +1644,12 @@ namespace render
         info.hwnd = glfwGetWin32Window(m_window);
         info.hinstance = GetModuleHandleW(nullptr);
         Check(vkCreateWin32SurfaceKHR(m_instance, &info, nullptr, &m_surface), "vkCreateWin32SurfaceKHR");
+#elif defined(__ANDROID__)
+        if (!m_pAndroidWindow)
+          throw std::runtime_error("Cannot create Android Vulkan surface without an ANativeWindow");
+        VkAndroidSurfaceCreateInfoKHR info{VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR};
+        info.window = m_pAndroidWindow;
+        Check(vkCreateAndroidSurfaceKHR(m_instance, &info, nullptr, &m_surface), "vkCreateAndroidSurfaceKHR");
 #else
         throw std::runtime_error("Vulkan surface creation is not implemented for this platform yet");
 #endif
@@ -1671,7 +1799,15 @@ namespace render
         else
         {
           int w = 0, h = 0;
+#ifdef _WIN32
           glfwGetFramebufferSize(m_window, &w, &h);
+#elif defined(__ANDROID__)
+          if (m_pAndroidWindow)
+          {
+            w = ANativeWindow_getWidth(m_pAndroidWindow);
+            h = ANativeWindow_getHeight(m_pAndroidWindow);
+          }
+#endif
           m_extent.width = (uint32_t)std::clamp(w, (int)caps.minImageExtent.width, (int)caps.maxImageExtent.width);
           m_extent.height = (uint32_t)std::clamp(h, (int)caps.minImageExtent.height, (int)caps.maxImageExtent.height);
         }
@@ -1797,16 +1933,16 @@ namespace render
       }
       VkShaderModule CreateShaderModule(const std::string &path)
       {
-        auto code = ReadFile(path);
+        const std::vector<uint8_t> code = ReadFile(path);
         if (code.size() < sizeof(uint32_t) * 5 || code.size() % sizeof(uint32_t) != 0)
           throw std::runtime_error("Invalid SPIR-V size in shader file: " + path);
-        uint32_t magic = 0;
-        std::memcpy(&magic, code.data(), sizeof(magic));
-        if (magic != 0x07230203)
+        std::vector<uint32_t> words(code.size() / sizeof(uint32_t));
+        std::memcpy(words.data(), code.data(), code.size());
+        if (words[0] != 0x07230203u)
           throw std::runtime_error("Invalid SPIR-V magic number in shader file: " + path);
         VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-        info.codeSize = code.size();
-        info.pCode = reinterpret_cast<const uint32_t *>(code.data());
+        info.codeSize = words.size() * sizeof(uint32_t);
+        info.pCode = words.data();
         VkShaderModule module = VK_NULL_HANDLE;
         Check(vkCreateShaderModule(m_device, &info, nullptr, &module), "vkCreateShaderModule");
         return module;
@@ -1999,6 +2135,7 @@ namespace render
       {
         outWidth = (float)m_targetExtent.width;
         outHeight = (float)m_targetExtent.height;
+#ifdef _WIN32
         if (!m_renderTargetRecording && m_window)
         {
           int windowWidth = 0, windowHeight = 0;
@@ -2009,6 +2146,7 @@ namespace render
             outHeight = (float)windowHeight;
           }
         }
+#endif
       }
       void SetViewportAndScissor()
       {
@@ -2250,24 +2388,88 @@ namespace render
         }
         m_deferredDeletes.clear();
       }
-      bool RecreateSwapchain()
+#ifdef __ANDROID__
+      static void OnAndroidAppCmd(::android_app *pApp, int32_t iCmd)
       {
-        // Wait until the framebuffer is drawable before destroying resources tied to its old extent.
-        int w = 0, h = 0;
-        while (w == 0 || h == 0)
+        auto *pSelf = static_cast<CVulkanDevice *>(pApp ? pApp->userData : nullptr);
+        if (!pSelf)
+          return;
+        switch (iCmd)
         {
-          if (glfwWindowShouldClose(m_window))
-            return false;
-          glfwGetFramebufferSize(m_window, &w, &h);
-          if (w == 0 || h == 0)
-            glfwWaitEvents();
+        case APP_CMD_INIT_WINDOW:
+          pSelf->m_pAndroidWindow = pApp->window;
+          if (pSelf->m_ready && pSelf->m_pAndroidWindow)
+            pSelf->m_bAndroidSurfaceDirty = true;
+          break;
+        case APP_CMD_TERM_WINDOW:
+          pSelf->m_pAndroidWindow = nullptr;
+          pSelf->m_bAndroidSurfaceDirty = true;
+          if (pSelf->m_ready && !pSelf->m_recording)
+            pSelf->DestroySwapchainAndSurface();
+          break;
+        case APP_CMD_WINDOW_RESIZED:
+        case APP_CMD_CONTENT_RECT_CHANGED:
+          pSelf->m_bAndroidSwapchainDirty = true;
+          break;
+        case APP_CMD_DESTROY:
+          pSelf->m_bAndroidDestroyRequested = true;
+          break;
+        default:
+          break;
         }
-        Check(vkDeviceWaitIdle(m_device), "vkDeviceWaitIdle swapchain recreation");
-        m_completedScreenSerial = m_screenSubmitSerial;
-        m_completedRtSerial = m_rtSubmitSerial;
-        m_renderTargetSubmitted = false;
-        FlushAllDeferredDeletes();
-        const VkFormat oldFormat = m_format;
+      }
+
+      static int32_t OnAndroidInputEvent(::android_app *pApp, AInputEvent *pEvent)
+      {
+        // TODO(android): Map touch/motion AInputEvents to pointer state when mobile controls are implemented.
+        (void)pApp;
+        (void)pEvent;
+        return 0;
+      }
+
+      void PumpAndroidEvents(bool bWaitForEvent)
+      {
+        if (!m_pAndroidApp)
+          return;
+        int iEvents = 0;
+        android_poll_source *pSource = nullptr;
+        int iTimeout = bWaitForEvent ? -1 : 0;
+        while (true)
+        {
+          const int iIdent = ALooper_pollOnce(iTimeout, nullptr, &iEvents, reinterpret_cast<void **>(&pSource));
+          if (iIdent < 0)
+            break;
+          if (pSource)
+            pSource->process(m_pAndroidApp, pSource);
+          if (m_pAndroidApp->destroyRequested != 0)
+          {
+            m_bAndroidDestroyRequested = true;
+            break;
+          }
+          iTimeout = 0;
+        }
+      }
+
+      void DestroySwapchainAndSurface()
+      {
+        if (m_device)
+        {
+          vkDeviceWaitIdle(m_device);
+          m_completedScreenSerial = m_screenSubmitSerial;
+          m_completedRtSerial = m_rtSubmitSerial;
+          m_renderTargetSubmitted = false;
+          FlushAllDeferredDeletes();
+          DestroySwapchainResources();
+        }
+        if (m_surface && m_instance)
+        {
+          vkDestroySurfaceKHR(m_instance, m_surface, nullptr);
+          m_surface = VK_NULL_HANDLE;
+        }
+      }
+#endif
+      void DestroySwapchainResources()
+      {
         for (auto fb : m_framebuffers)
           vkDestroyFramebuffer(m_device, fb, nullptr);
         m_framebuffers.clear();
@@ -2284,6 +2486,58 @@ namespace render
           vkDestroySwapchainKHR(m_device, m_swapchain, nullptr);
           m_swapchain = VK_NULL_HANDLE;
         }
+      }
+      bool RecreateSwapchain(bool bRecreateSurface = false)
+      {
+        // Wait until the framebuffer is drawable before destroying resources tied to its old extent.
+        int w = 0, h = 0;
+        while (w == 0 || h == 0)
+        {
+          if (WindowShouldClose())
+            return false;
+#ifdef _WIN32
+          glfwGetFramebufferSize(m_window, &w, &h);
+          if (w == 0 || h == 0)
+            glfwWaitEvents();
+#elif defined(__ANDROID__)
+          if (m_pAndroidWindow)
+          {
+            w = ANativeWindow_getWidth(m_pAndroidWindow);
+            h = ANativeWindow_getHeight(m_pAndroidWindow);
+          }
+          if (w <= 0 || h <= 0)
+          {
+            w = 0;
+            h = 0;
+            PumpAndroidEvents(true);
+          }
+#endif
+        }
+        Check(vkDeviceWaitIdle(m_device), "vkDeviceWaitIdle swapchain recreation");
+        m_completedScreenSerial = m_screenSubmitSerial;
+        m_completedRtSerial = m_rtSubmitSerial;
+        m_renderTargetSubmitted = false;
+        FlushAllDeferredDeletes();
+        const VkFormat oldFormat = m_format;
+        DestroySwapchainResources();
+#ifdef __ANDROID__
+        if (bRecreateSurface || !m_surface)
+        {
+          if (m_surface && m_instance)
+          {
+            vkDestroySurfaceKHR(m_instance, m_surface, nullptr);
+            m_surface = VK_NULL_HANDLE;
+          }
+          CreateSurface();
+          VkBool32 bSupported = VK_FALSE;
+          Check(vkGetPhysicalDeviceSurfaceSupportKHR(m_physical, m_families.present, m_surface, &bSupported),
+                "vkGetPhysicalDeviceSurfaceSupportKHR");
+          if (!bSupported)
+            throw std::runtime_error("Present queue does not support recreated Android surface");
+        }
+#else
+        (void)bRecreateSurface;
+#endif
         CreateSwapchain();
         CreateImageViews();
         if (m_format != oldFormat)
@@ -2357,4 +2611,4 @@ namespace render
   }
 } // namespace render
 
-#endif // _WIN32
+#endif // _WIN32 || __ANDROID__

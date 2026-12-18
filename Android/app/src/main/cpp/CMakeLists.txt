@@ -7,17 +7,16 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 get_filename_component(PROJECT_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../../.." ABSOLUTE)
-set(RAYLIB_DIR "${PROJECT_ROOT}/Android/third_party/raylib")
 
-if(NOT EXISTS "${RAYLIB_DIR}/src/CMakeLists.txt")
-  message(FATAL_ERROR
-    "raylib source is missing at ${RAYLIB_DIR}. See Android/README.md to populate Android/third_party/raylib.")
+set(NATIVE_APP_GLUE_DIR "${ANDROID_NDK}/sources/android/native_app_glue")
+if(NOT EXISTS "${NATIVE_APP_GLUE_DIR}/android_native_app_glue.c")
+  message(FATAL_ERROR "android_native_app_glue not found at ${NATIVE_APP_GLUE_DIR}")
 endif()
 
-set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(BUILD_GAMES OFF CACHE BOOL "" FORCE)
-set(PLATFORM Android CACHE STRING "" FORCE)
-add_subdirectory("${RAYLIB_DIR}/src" raylib)
+add_library(native_app_glue STATIC
+  "${NATIVE_APP_GLUE_DIR}/android_native_app_glue.c"
+)
+target_include_directories(native_app_glue PUBLIC "${NATIVE_APP_GLUE_DIR}")
 
 set(ENET_SOURCES
   "${PROJECT_ROOT}/src/enet/callbacks.c"
@@ -28,6 +27,16 @@ set(ENET_SOURCES
   "${PROJECT_ROOT}/src/enet/peer.c"
   "${PROJECT_ROOT}/src/enet/protocol.c"
   "${PROJECT_ROOT}/src/enet/unix.c"
+)
+
+set(RENDER_SOURCES
+  "${PROJECT_ROOT}/src/render/core/RenderAPI.cpp"
+  "${PROJECT_ROOT}/src/render/core/RenderDevice.cpp"
+  "${PROJECT_ROOT}/src/render/core/Texture.cpp"
+  "${PROJECT_ROOT}/src/render/backends/headless/HeadlessDevice.cpp"
+  "${PROJECT_ROOT}/src/render/backends/metal/MetalDevice.cpp"
+  "${PROJECT_ROOT}/src/render/backends/raylib/RaylibDevice.cpp"
+  "${PROJECT_ROOT}/src/render/backends/vulkan/VulkanDevice.cpp"
 )
 
 set(GAME_SOURCES
@@ -41,9 +50,23 @@ set(GAME_SOURCES
   "${PROJECT_ROOT}/src/ui/UI.cpp"
 )
 
-add_library(alchemistra SHARED ${GAME_SOURCES} ${ENET_SOURCES})
-target_include_directories(alchemistra PRIVATE "${PROJECT_ROOT}/include")
-target_compile_definitions(alchemistra PRIVATE __ANDROID__ PLATFORM_ANDROID)
-target_link_libraries(alchemistra PRIVATE raylib log android EGL GLESv2 OpenSLES)
+add_library(alchemistra SHARED
+  ${GAME_SOURCES}
+  ${RENDER_SOURCES}
+  ${ENET_SOURCES}
+)
 
-file(COPY "${PROJECT_ROOT}/assets" DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/assets")
+target_include_directories(alchemistra PRIVATE "${PROJECT_ROOT}/include")
+target_compile_definitions(alchemistra PRIVATE
+  PLATFORM_ANDROID
+  HAS_FCNTL=1
+  HAS_POLL=1
+  HAS_INET_PTON=1
+  HAS_INET_NTOP=1
+  HAS_MSGHDR_FLAGS=1
+  HAS_SOCKLEN_T=1
+  HAS_GETADDRINFO=1
+  HAS_GETNAMEINFO=1
+)
+target_link_options(alchemistra PRIVATE "-u" "ANativeActivity_onCreate")
+target_link_libraries(alchemistra PRIVATE native_app_glue vulkan android log)

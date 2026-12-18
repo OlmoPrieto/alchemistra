@@ -19,6 +19,7 @@ namespace render
   using Texture2D = Texture;
   using RenderTexture2D = RenderTexture;
 
+  bool ReadAssetBytes(const std::string &sPath, std::vector<std::uint8_t> &vctOutBytes);
   ImageData LoadImage(const std::string &sPath);
   Texture CreateTexture(const ImageData &oImage);
   Texture LoadTexture(const std::string &sPath);

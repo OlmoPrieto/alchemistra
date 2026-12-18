@@ -1,3 +1,9 @@
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+
+#if !defined(__ANDROID__) && !(defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
+
 #include "raylib/raylib.h"
 
 #undef LIGHTGRAY
@@ -400,3 +406,18 @@ namespace render
     return std::make_unique<CRaylibDevice>();
   }
 } // namespace render
+
+#else
+
+#include "render/RenderDevice.h"
+
+namespace render
+{
+  // Mobile targets use the native Vulkan (Android) and Metal (iOS) backends instead of raylib.
+  std::unique_ptr<IRenderDevice> CreateRaylibDevice()
+  {
+    return nullptr;
+  }
+} // namespace render
+
+#endif

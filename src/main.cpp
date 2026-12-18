@@ -1,11 +1,16 @@
 #include "game/game_manager.h"
 #include "render/RenderAPI.h"
 
+#ifdef __ANDROID__
+#include <android_native_app_glue.h>
+#else
 #include <cstring>
 #include <filesystem>
+#endif
 
 namespace
 {
+#ifndef __ANDROID__
   void SetProjectWorkingDirectory()
   {
     std::filesystem::path oProjectRoot = std::filesystem::current_path();
@@ -15,10 +20,13 @@ namespace
       oProjectRoot = oProjectRoot.parent_path();
     std::filesystem::current_path(oProjectRoot);
   }
+#endif
 
   int RunGame()
   {
+#ifndef __ANDROID__
     SetProjectWorkingDirectory();
+#endif
     CGameManager &oGameManager = CGameManager::GetInstance();
     oGameManager.Init();
     if (!IsWindowReady())
@@ -34,6 +42,15 @@ namespace
   }
 }
 
+#ifdef __ANDROID__
+extern "C" void android_main(struct android_app *pApp)
+{
+  render::SetAndroidApp(pApp);
+  render::SelectBackend(render::Backend::Vulkan);
+  RunGame();
+  render::SetAndroidApp(nullptr);
+}
+#else
 int main(int argc, char **argv)
 {
   render::Backend eBackend = render::Backend::Raylib;
@@ -49,3 +66,4 @@ int main(int argc, char **argv)
   render::SelectBackend(eBackend);
   return RunGame();
 }
+#endif
