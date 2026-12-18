@@ -88,9 +88,9 @@ namespace render
   {
     Device().DrawRect(oRect, oColor);
   }
-  inline void DrawRectangle(int x, int y, int iWidth, int iHeight, Color oColor)
+  inline void DrawRectangle(int iX, int iY, int iWidth, int iHeight, Color oColor)
   {
-    Device().DrawRect({(float)x, (float)y, (float)iWidth, (float)iHeight}, oColor);
+    Device().DrawRect({(float)iX, (float)iY, (float)iWidth, (float)iHeight}, oColor);
   }
   inline void DrawRoundedRectangle(Rect oRect, float fRadius, Color oColor)
   {

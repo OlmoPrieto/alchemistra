@@ -51,7 +51,8 @@ namespace render
       Check(vkEnumerateInstanceLayerProperties(&count, nullptr), "vkEnumerateInstanceLayerProperties count");
       std::vector<VkLayerProperties> layers(count);
       Check(vkEnumerateInstanceLayerProperties(&count, layers.data()), "vkEnumerateInstanceLayerProperties list");
-      return std::any_of(layers.begin(), layers.end(), [name](const VkLayerProperties &layer) {
+      return std::any_of(layers.begin(), layers.end(), [name](const VkLayerProperties &layer)
+      {
         return std::strcmp(layer.layerName, name) == 0;
       });
     }
@@ -64,7 +65,8 @@ namespace render
       std::vector<VkExtensionProperties> extensions(count);
       Check(vkEnumerateInstanceExtensionProperties(nullptr, &count, extensions.data()),
             "vkEnumerateInstanceExtensionProperties list");
-      return std::any_of(extensions.begin(), extensions.end(), [name](const VkExtensionProperties &extension) {
+      return std::any_of(extensions.begin(), extensions.end(), [name](const VkExtensionProperties &extension)
+      {
         return std::strcmp(extension.extensionName, name) == 0;
       });
     }
@@ -178,7 +180,8 @@ namespace render
           if (!m_window)
             throw std::runtime_error("glfwCreateWindow failed");
           glfwSetWindowUserPointer(m_window, this);
-          glfwSetCharCallback(m_window, [](GLFWwindow *window, unsigned int codepoint) {
+          glfwSetCharCallback(m_window, [](GLFWwindow *window, unsigned int codepoint)
+          {
             auto *self = static_cast<CVulkanDevice *>(glfwGetWindowUserPointer(window));
             if (self && codepoint)
               self->m_charQueue.push_back((int)codepoint);
@@ -1556,7 +1559,8 @@ namespace render
         std::vector<VkExtensionProperties> extensions(extCount);
         if (vkEnumerateDeviceExtensionProperties(device, nullptr, &extCount, extensions.data()) != VK_SUCCESS)
           return false;
-        return std::any_of(extensions.begin(), extensions.end(), [](const VkExtensionProperties &ext) {
+        return std::any_of(extensions.begin(), extensions.end(), [](const VkExtensionProperties &ext)
+        {
           return std::strcmp(ext.extensionName, VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0;
         });
       }

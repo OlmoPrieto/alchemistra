@@ -95,13 +95,13 @@ namespace render
     ImageData oImage;
     if (iWidth <= 0 || iHeight <= 0)
       return oImage;
-    const size_t width = (size_t)iWidth;
-    const size_t height = (size_t)iHeight;
-    if (width > std::numeric_limits<size_t>::max() / 4 / height)
+    const std::size_t uWidth = (std::size_t)iWidth;
+    const std::size_t uHeight = (std::size_t)iHeight;
+    if (uWidth > std::numeric_limits<std::size_t>::max() / 4 / uHeight)
       return oImage;
     oImage.width = iWidth;
     oImage.height = iHeight;
-    oImage.rgba.resize(width * height * 4);
+    oImage.rgba.resize(uWidth * uHeight * 4);
     for (size_t i = 0; i < oImage.rgba.size(); i += 4)
     {
       oImage.rgba[i] = oColor.r;

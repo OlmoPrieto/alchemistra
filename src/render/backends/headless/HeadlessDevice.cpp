@@ -10,16 +10,16 @@ namespace render
     public:
       bool Initialize(const WindowDesc &) override
       {
-        m_ready = true;
+        m_bReady = true;
         return true;
       }
       void Shutdown() override
       {
-        m_ready = false;
+        m_bReady = false;
       }
       bool BeginFrame(Color) override
       {
-        return m_ready;
+        return m_bReady;
       }
       void EndFrame() override
       {
@@ -29,7 +29,7 @@ namespace render
       }
       bool WindowShouldClose() const override
       {
-        return !m_ready;
+        return !m_bReady;
       }
       void PollEvents() override
       {
@@ -56,7 +56,7 @@ namespace render
       }
       Texture CreateTexture(const ImageData &oImage) override
       {
-        return {++m_nextId, oImage.width, oImage.height};
+        return {++m_uNextId, oImage.width, oImage.height};
       }
       void DestroyTexture(Texture) override
       {
@@ -76,8 +76,8 @@ namespace render
       }
 
     private:
-      std::uint64_t m_nextId = 0;
-      bool m_ready = false;
+      std::uint64_t m_uNextId = 0;
+      bool m_bReady = false;
     };
   } // namespace
 

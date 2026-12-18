@@ -86,4 +86,7 @@ using render::WHITE;
 using render::WindowShouldClose;
 using render::YELLOW;
 
-inline void DrawTexture(Texture2D t, Vector2 p, Color c = WHITE) { render::DrawTexture(t, p.x, p.y, c); }
+inline void DrawTexture(Texture2D oTexture, Vector2 v2Position, Color oColor = WHITE)
+{
+  render::DrawTexture(oTexture, v2Position.x, v2Position.y, oColor);
+}

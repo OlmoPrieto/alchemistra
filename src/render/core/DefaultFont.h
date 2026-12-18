@@ -23,7 +23,8 @@ namespace render
   };
 
   // Built-in 10px bitmap font metrics matching Raylib's default font (codepoints 32..255).
-  inline constexpr DefaultGlyphRect kDefaultFontGlyphs[kDefaultFontGlyphCount] = {
+  inline constexpr DefaultGlyphRect kDefaultFontGlyphs[kDefaultFontGlyphCount] =
+  {
     {1,1,3}, {5,1,1}, {7,1,4}, {12,1,6}, {19,1,5}, {25,1,7}, {33,1,6}, {40,1,2}, {43,1,3}, {47,1,3}, {51,1,5}, {57,1,5},
     {63,1,2}, {66,1,4}, {71,1,1}, {73,1,7}, {81,1,5}, {87,1,2}, {90,1,5}, {96,1,5}, {102,1,5}, {108,1,5}, {114,1,5}, {120,1,5},
     {1,12,5}, {7,12,5}, {13,12,1}, {15,12,1}, {17,12,3}, {21,12,4}, {26,12,3}, {30,12,6}, {37,12,7}, {45,12,6}, {52,12,6}, {59,12,6},
@@ -45,7 +46,8 @@ namespace render
     {1,100,5}, {7,100,5}, {13,100,5}, {19,100,5}, {25,100,5}, {31,100,5}, {37,100,3}, {41,100,5}
   };
 
-  inline constexpr std::uint8_t kDefaultFontBits[2048] = {
+  inline constexpr std::uint8_t kDefaultFontBits[2048] =
+  {
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x20, 0x00, 0x20, 0x00, 0x00, 0xb0, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x20, 0x25, 0xf9, 0x8e, 0x00, 0x0a, 0x02, 0x00, 0x00, 0x80, 0xbe, 0x7d, 0x5f, 0xf4, 0x7d, 0x1f,
@@ -176,29 +178,30 @@ namespace render
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
   };
 
-  inline unsigned int DecodeUtf8Codepoint(const unsigned char *&p)
+  inline std::uint32_t DecodeUtf8Codepoint(const unsigned char *&pBytes)
   {
-    unsigned int c = *p++;
-    if (c < 0x80)
-      return c;
-    if ((c & 0xe0) == 0xc0 && *p)
-      return ((c & 0x1f) << 6) | (*p++ & 0x3f);
-    if ((c & 0xf0) == 0xe0 && p[0] && p[1])
+    const std::uint32_t uFirst = *pBytes++;
+    if (uFirst < 0x80u)
+      return uFirst;
+    if ((uFirst & 0xe0u) == 0xc0u && *pBytes)
+      return ((uFirst & 0x1fu) << 6) | (*pBytes++ & 0x3fu);
+    if ((uFirst & 0xf0u) == 0xe0u && pBytes[0] && pBytes[1])
     {
-      unsigned int n = ((c & 0x0f) << 12) | ((p[0] & 0x3f) << 6) | (p[1] & 0x3f);
-      p += 2;
-      return n;
+      const std::uint32_t uCodepoint = ((uFirst & 0x0fu) << 12) | ((pBytes[0] & 0x3fu) << 6) | (pBytes[1] & 0x3fu);
+      pBytes += 2;
+      return uCodepoint;
     }
-    if ((c & 0xf8) == 0xf0 && p[0] && p[1] && p[2])
+    if ((uFirst & 0xf8u) == 0xf0u && pBytes[0] && pBytes[1] && pBytes[2])
     {
-      unsigned int n = ((c & 0x07) << 18) | ((p[0] & 0x3f) << 12) | ((p[1] & 0x3f) << 6) | (p[2] & 0x3f);
-      p += 3;
-      return n;
+      const std::uint32_t uCodepoint =
+          ((uFirst & 0x07u) << 18) | ((pBytes[0] & 0x3fu) << 12) | ((pBytes[1] & 0x3fu) << 6) | (pBytes[2] & 0x3fu);
+      pBytes += 3;
+      return uCodepoint;
     }
     return '?';
   }
 
-  inline const DefaultGlyphRect &GetDefaultGlyph(unsigned int uCodepoint)
+  inline const DefaultGlyphRect &GetDefaultGlyph(std::uint32_t uCodepoint)
   {
     if (uCodepoint >= 32u && uCodepoint < 256u)
       return kDefaultFontGlyphs[uCodepoint - 32u];
@@ -211,13 +214,13 @@ namespace render
     oImage.width = kDefaultFontAtlasWidth;
     oImage.height = kDefaultFontAtlasHeight;
     oImage.rgba.resize((std::size_t)oImage.width * (std::size_t)oImage.height * 4u);
-    for (int i = 0; i < oImage.width * oImage.height; ++i)
+    for (std::int32_t iPixel = 0; iPixel < oImage.width * oImage.height; ++iPixel)
     {
-      const bool bSet = (kDefaultFontBits[i >> 3] & (1u << (i & 7))) != 0;
-      oImage.rgba[(std::size_t)i * 4u + 0u] = 255u;
-      oImage.rgba[(std::size_t)i * 4u + 1u] = 255u;
-      oImage.rgba[(std::size_t)i * 4u + 2u] = 255u;
-      oImage.rgba[(std::size_t)i * 4u + 3u] = bSet ? 255u : 0u;
+      const bool bSet = (kDefaultFontBits[iPixel >> 3] & (1u << (iPixel & 7))) != 0;
+      oImage.rgba[(std::size_t)iPixel * 4u + 0u] = 255u;
+      oImage.rgba[(std::size_t)iPixel * 4u + 1u] = 255u;
+      oImage.rgba[(std::size_t)iPixel * 4u + 2u] = 255u;
+      oImage.rgba[(std::size_t)iPixel * 4u + 3u] = bSet ? 255u : 0u;
     }
     return oImage;
   }
@@ -230,11 +233,11 @@ namespace render
     float fMaxWidth = 0.0f;
     float fLineWidth = 0.0f;
     bool bHasLineChar = false;
-    int iLines = 1;
-    const unsigned char *p = reinterpret_cast<const unsigned char *>(pText);
-    while (*p)
+    std::int32_t iLines = 1;
+    const unsigned char *pBytes = reinterpret_cast<const unsigned char *>(pText);
+    while (*pBytes)
     {
-      const unsigned int uCodepoint = DecodeUtf8Codepoint(p);
+      const std::uint32_t uCodepoint = DecodeUtf8Codepoint(pBytes);
       if (uCodepoint == '\n')
       {
         fMaxWidth = std::max(fMaxWidth, fLineWidth);
