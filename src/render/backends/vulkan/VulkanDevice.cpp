@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -138,6 +139,14 @@ namespace render
       float user[28];
     };
 
+    struct DeferredDelete
+    {
+      uint64_t screenSerial = 0;
+      uint64_t rtSerial = 0;
+      TextureResource texture{};
+      ShaderResource shader{};
+    };
+
     class CVulkanDevice final : public IRenderDevice
     {
     public:
@@ -218,6 +227,7 @@ namespace render
           vkDeviceWaitIdle(m_device);
         if (m_device)
         {
+          FlushAllDeferredDeletes();
           for (auto &pair : m_shaders)
             DestroyShaderResource(pair.second);
           m_shaders.clear();
@@ -353,6 +363,12 @@ namespace render
           m_format = VK_FORMAT_UNDEFINED;
           m_extent = {};
           m_targetExtent = {};
+          m_screenSubmitSerial = 0;
+          m_completedScreenSerial = 0;
+          m_rtSubmitSerial = 0;
+          m_completedRtSerial = 0;
+          for (uint64_t &serial : m_slotSerial)
+            serial = 0;
         }
         if (m_surface && m_instance)
         {
@@ -382,8 +398,14 @@ namespace render
 
       bool BeginFrame(Color clear) override
       {
-        if (!m_ready || m_recording || glfwWindowShouldClose(m_window))
+        if (!m_ready || glfwWindowShouldClose(m_window))
           return false;
+        if (m_recording)
+        {
+          std::cerr << "[Vulkan] BeginFrame called while a render pass is already active\n";
+          assert(!m_recording);
+          return false;
+        }
         try
         {
           // Minimized windows have no drawable pixels; wait for a resize/restore event without rebuilding at 0x0.
@@ -399,6 +421,8 @@ namespace render
           // The frame fence protects this slot's command buffer and mapped vertex buffer from reuse.
           const VkResult acquire = vkWaitForFences(m_device, 1, &m_fences[m_frame], VK_TRUE, UINT64_MAX);
           Check(acquire, "vkWaitForFences");
+          m_completedScreenSerial = std::max(m_completedScreenSerial, m_slotSerial[m_frame]);
+          CollectDeferredDeletes();
           VkResult result = vkAcquireNextImageKHR(m_device, m_swapchain, UINT64_MAX, m_imageAvailable[m_frame],
                                                   VK_NULL_HANDLE, &m_imageIndex);
           if (result == VK_ERROR_OUT_OF_DATE_KHR)
@@ -456,6 +480,7 @@ namespace render
           submit.pSignalSemaphores = &m_renderFinished[m_imageIndex];
           Check(vkResetFences(m_device, 1, &m_fences[m_frame]), "vkResetFences");
           Check(vkQueueSubmit(m_graphicsQueue, 1, &submit, m_fences[m_frame]), "vkQueueSubmit");
+          m_slotSerial[m_frame] = ++m_screenSubmitSerial;
           VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
           present.waitSemaphoreCount = 1;
           present.pWaitSemaphores = &m_renderFinished[m_imageIndex];
@@ -864,17 +889,13 @@ namespace render
         auto it = m_textures.find(texture.id);
         if (it == m_textures.end())
           return;
-        if (m_recording)
-        {
-          std::cerr << "[Vulkan] DestroyTexture skipped during an active render pass\n";
-          return;
-        }
         try
         {
           FlushIfTexture(texture.id);
-          Check(vkDeviceWaitIdle(m_device), "vkDeviceWaitIdle texture destruction");
-          DestroyTextureResource(it->second);
+          DeferredDelete retired{};
+          retired.texture = it->second;
           m_textures.erase(it);
+          EnqueueDeferredDelete(std::move(retired));
         }
         catch (const std::exception &e)
         {
@@ -887,9 +908,19 @@ namespace render
       }
       void BeginRenderTexture(RenderTexture target) override
       {
-        auto it = m_textures.find(target.texture.id);
-        if (it == m_textures.end() || !it->second.renderTarget || m_recording)
+        if (m_recording)
+        {
+          std::cerr << "[Vulkan] BeginRenderTexture called while a render pass is already active\n";
+          assert(!m_recording);
           return;
+        }
+        auto it = m_textures.find(target.texture.id);
+        if (it == m_textures.end() || !it->second.renderTarget)
+        {
+          std::cerr << "[Vulkan] BeginRenderTexture called with an invalid render texture\n";
+          assert(false && "BeginRenderTexture called with an invalid render texture");
+          return;
+        }
         try
         {
           if (m_renderTargetSubmitted)
@@ -897,6 +928,8 @@ namespace render
             Check(vkWaitForFences(m_device, 1, &m_renderTargetFence, VK_TRUE, UINT64_MAX),
                   "vkWaitForFences render target command");
             m_renderTargetSubmitted = false;
+            m_completedRtSerial = m_rtSubmitSerial;
+            CollectDeferredDeletes();
           }
           Check(vkResetCommandBuffer(m_renderTargetCommand, 0), "vkResetCommandBuffer render target");
           VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
@@ -927,7 +960,11 @@ namespace render
       void EndRenderTexture() override
       {
         if (!m_renderTargetRecording)
+        {
+          std::cerr << "[Vulkan] EndRenderTexture called without a matching BeginRenderTexture\n";
+          assert(m_renderTargetRecording);
           return;
+        }
         try
         {
           Flush();
@@ -939,6 +976,7 @@ namespace render
           Check(vkResetFences(m_device, 1, &m_renderTargetFence), "vkResetFences render target");
           Check(vkQueueSubmit(m_graphicsQueue, 1, &submit, m_renderTargetFence), "vkQueueSubmit render texture");
           m_renderTargetSubmitted = true;
+          ++m_rtSubmitSerial;
           ++m_debugFrames;
         }
         catch (const std::exception &e)
@@ -1001,22 +1039,30 @@ namespace render
         auto it = m_textures.find(texture.id);
         if (it == m_textures.end())
           return;
-        if (m_recording)
-        {
-          std::cerr << "[Vulkan] SetTextureFilter skipped during an active render pass\n";
-          return;
-        }
         try
         {
           FlushIfTexture(texture.id);
-          Check(vkDeviceWaitIdle(m_device), "vkDeviceWaitIdle texture filter change");
-          if (it->second.sampler)
+          TextureResource updated{};
+          updated.view = it->second.view;
+          try
           {
-            vkDestroySampler(m_device, it->second.sampler, nullptr);
-            it->second.sampler = VK_NULL_HANDLE;
+            CreateSampler(updated, filter);
+            CreateDescriptor(updated);
           }
-          CreateSampler(it->second, filter);
-          UpdateDescriptor(it->second);
+          catch (...)
+          {
+            if (updated.descriptor && m_descriptorPool)
+              vkFreeDescriptorSets(m_device, m_descriptorPool, 1, &updated.descriptor);
+            if (updated.sampler)
+              vkDestroySampler(m_device, updated.sampler, nullptr);
+            throw;
+          }
+          DeferredDelete retired{};
+          retired.texture.sampler = it->second.sampler;
+          retired.texture.descriptor = it->second.descriptor;
+          it->second.sampler = updated.sampler;
+          it->second.descriptor = updated.descriptor;
+          EnqueueDeferredDelete(std::move(retired));
         }
         catch (const std::exception &e)
         {
@@ -1073,19 +1119,17 @@ namespace render
         auto it = m_shaders.find(shader.id);
         if (it == m_shaders.end())
           return;
-        if (m_recording)
-        {
-          std::cerr << "[Vulkan] DestroyShader skipped during an active render pass\n";
-          return;
-        }
         try
         {
-          Flush();
-          Check(vkDeviceWaitIdle(m_device), "vkDeviceWaitIdle shader destruction");
-          DestroyShaderResource(it->second);
-          m_shaders.erase(it);
           if (m_activeShader == shader.id)
+          {
+            Flush();
             m_activeShader = 0;
+          }
+          DeferredDelete retired{};
+          retired.shader = std::move(it->second);
+          m_shaders.erase(it);
+          EnqueueDeferredDelete(std::move(retired));
         }
         catch (const std::exception &e)
         {
@@ -1129,6 +1173,10 @@ namespace render
       VkFence m_fences[kFrames]{};
       VkFence m_renderTargetFence = VK_NULL_HANDLE;
       bool m_renderTargetSubmitted = false;
+      uint64_t m_screenSubmitSerial = 0, m_completedScreenSerial = 0;
+      uint64_t m_rtSubmitSerial = 0, m_completedRtSerial = 0;
+      uint64_t m_slotSerial[kFrames]{};
+      std::deque<DeferredDelete> m_deferredDeletes;
       VkBuffer m_vertexBuffers[kFrames]{};
       VkDeviceMemory m_vertexMemory[kFrames]{};
       void *m_vertexMapped[kFrames]{};
@@ -1955,7 +2003,7 @@ namespace render
       }
       void FlushIfTexture(uint64_t texture)
       {
-        if (m_batchTexture != texture)
+        if (m_batchTexture == texture)
           Flush();
       }
       void AddTriangle(uint64_t texture, Vec2 a, Vec2 b, Vec2 c, Color color)
@@ -2051,6 +2099,50 @@ namespace render
             vkDestroyPipeline(m_device, p, nullptr);
         r = {};
       }
+      void EnqueueDeferredDelete(DeferredDelete &&entry)
+      {
+        const uint64_t retireScreen =
+            (m_recording && !m_renderTargetRecording) ? m_screenSubmitSerial + 1 : m_screenSubmitSerial;
+        const uint64_t retireRt = m_renderTargetRecording ? m_rtSubmitSerial + 1 : m_rtSubmitSerial;
+        if (retireScreen <= m_completedScreenSerial && retireRt <= m_completedRtSerial)
+        {
+          DestroyShaderResource(entry.shader);
+          DestroyTextureResource(entry.texture);
+          return;
+        }
+        entry.screenSerial = retireScreen;
+        entry.rtSerial = retireRt;
+        m_deferredDeletes.push_back(std::move(entry));
+      }
+      void CollectDeferredDeletes()
+      {
+        if (m_deferredDeletes.empty() || !m_device)
+          return;
+        if (m_renderTargetSubmitted && m_renderTargetFence &&
+            vkGetFenceStatus(m_device, m_renderTargetFence) == VK_SUCCESS)
+        {
+          m_renderTargetSubmitted = false;
+          m_completedRtSerial = m_rtSubmitSerial;
+        }
+        while (!m_deferredDeletes.empty())
+        {
+          DeferredDelete &front = m_deferredDeletes.front();
+          if (front.screenSerial > m_completedScreenSerial || front.rtSerial > m_completedRtSerial)
+            break;
+          DestroyShaderResource(front.shader);
+          DestroyTextureResource(front.texture);
+          m_deferredDeletes.pop_front();
+        }
+      }
+      void FlushAllDeferredDeletes()
+      {
+        for (DeferredDelete &entry : m_deferredDeletes)
+        {
+          DestroyShaderResource(entry.shader);
+          DestroyTextureResource(entry.texture);
+        }
+        m_deferredDeletes.clear();
+      }
       bool RecreateSwapchain()
       {
         // Wait until the framebuffer is drawable before destroying resources tied to its old extent.
@@ -2064,6 +2156,10 @@ namespace render
             glfwWaitEvents();
         }
         Check(vkDeviceWaitIdle(m_device), "vkDeviceWaitIdle swapchain recreation");
+        m_completedScreenSerial = m_screenSubmitSerial;
+        m_completedRtSerial = m_rtSubmitSerial;
+        m_renderTargetSubmitted = false;
+        FlushAllDeferredDeletes();
         const VkFormat oldFormat = m_format;
         for (auto fb : m_framebuffers)
           vkDestroyFramebuffer(m_device, fb, nullptr);
