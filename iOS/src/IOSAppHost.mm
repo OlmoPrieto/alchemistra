@@ -1,8 +1,7 @@
 #include <TargetConditionals.h>
 #if defined(__APPLE__) && TARGET_OS_IPHONE
 
-#import <QuartzCore/CADisplayLink.h>
-#import <QuartzCore/CAMetalLayer.h>
+#import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
 
 #include "IOSPlatform.h"
@@ -15,6 +14,19 @@ namespace
   alchemistra::ios::InitCallback s_pfncInit = nullptr;
   alchemistra::ios::StepCallback s_pfncStep = nullptr;
   alchemistra::ios::ShutdownCallback s_pfncShutdown = nullptr;
+  bool s_bInitialized = false;
+  bool s_bShutdownDone = false;
+
+  void ShutdownIOSGameIfNeeded()
+  {
+    if (s_bInitialized && !s_bShutdownDone)
+    {
+      s_bShutdownDone = true;
+      if (s_pfncShutdown)
+        s_pfncShutdown();
+    }
+    render::SetIOSMetalView(nullptr);
+  }
 } // namespace
 
 // Minimal UIView host backed by CAMetalLayer so MetalDevice.mm can render directly on iOS.
@@ -60,7 +72,11 @@ namespace
   CAMetalLayer *pLayer = (CAMetalLayer *)self.layer;
   if (!pLayer)
     return;
-  CGFloat fScale = self.window ? self.window.screen.nativeScale : [UIScreen mainScreen].nativeScale;
+  CGFloat fScale = 1.0;
+  if (self.window && self.window.windowScene)
+    fScale = self.window.windowScene.screen.nativeScale;
+  else if (self.traitCollection.displayScale > 0.0)
+    fScale = self.traitCollection.displayScale;
   if (fScale <= 0.0)
     fScale = 1.0;
   self.contentScaleFactor = fScale;
@@ -81,10 +97,15 @@ namespace
 
 - (void)loadView
 {
-  self.view = [[AlchemistraIOSMetalView alloc] initWithFrame:[UIScreen mainScreen].bounds];
+  self.view = [[AlchemistraIOSMetalView alloc] initWithFrame:CGRectZero];
 }
 
 - (BOOL)prefersStatusBarHidden
+{
+  return YES;
+}
+
+- (BOOL)prefersHomeIndicatorAutoHidden
 {
   return YES;
 }
@@ -96,40 +117,35 @@ namespace
 
 @end
 
-@interface AlchemistraIOSAppDelegate : UIResponder <UIApplicationDelegate>
+@interface AlchemistraIOSSceneDelegate : UIResponder <UIWindowSceneDelegate>
 @property(nonatomic, strong) UIWindow *window;
 @property(nonatomic, strong) CADisplayLink *displayLink;
-@property(nonatomic, assign) BOOL initialized;
-@property(nonatomic, assign) BOOL shutdownDone;
 @end
 
-@implementation AlchemistraIOSAppDelegate
+@implementation AlchemistraIOSSceneDelegate
 
-- (void)stopAndShutdown
+- (void)stopDisplayLink
 {
   if (self.displayLink)
   {
     [self.displayLink invalidate];
     self.displayLink = nil;
   }
-  if (self.initialized && !self.shutdownDone)
-  {
-    self.shutdownDone = YES;
-    if (s_pfncShutdown)
-      s_pfncShutdown();
-  }
-  render::SetIOSMetalView(nullptr);
 }
 
-- (BOOL)application:(UIApplication *)pApplication didFinishLaunchingWithOptions:(NSDictionary *)pLaunchOptions
+- (void)scene:(UIScene *)pScene willConnectToSession:(UISceneSession *)pSession options:(UISceneConnectionOptions *)pOptions
 {
-  (void)pApplication;
-  (void)pLaunchOptions;
+  (void)pSession;
+  (void)pOptions;
+  if (![pScene isKindOfClass:[UIWindowScene class]])
+    return;
 
-  self.window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+  UIWindowScene *pWindowScene = (UIWindowScene *)pScene;
+  self.window = [[UIWindow alloc] initWithWindowScene:pWindowScene];
   AlchemistraIOSViewController *pController = [[AlchemistraIOSViewController alloc] init];
   self.window.rootViewController = pController;
   [self.window makeKeyAndVisible];
+  [self.window layoutIfNeeded];
 
   UIView *pMetalView = pController.view;
   if ([pMetalView isKindOfClass:[AlchemistraIOSMetalView class]])
@@ -137,51 +153,81 @@ namespace
 
   render::SetIOSMetalView((__bridge void *)pMetalView);
 
+  s_bInitialized = false;
+  s_bShutdownDone = false;
   if (s_pfncInit && s_pfncInit())
   {
-    self.initialized = YES;
+    s_bInitialized = true;
     self.displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(onFrame:)];
-    self.displayLink.preferredFramesPerSecond = 60;
+    self.displayLink.preferredFrameRateRange = CAFrameRateRangeMake(60.0f, 60.0f, 60.0f);
     [self.displayLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
-    return YES;
+    return;
   }
 
   render::SetIOSMetalView(nullptr);
-  return NO;
 }
 
 - (void)onFrame:(CADisplayLink *)pDisplayLink
 {
   (void)pDisplayLink;
-  if (!self.initialized || self.shutdownDone)
+  if (!s_bInitialized || s_bShutdownDone)
     return;
   if (s_pfncStep && !s_pfncStep())
-    [self stopAndShutdown];
+  {
+    [self stopDisplayLink];
+    ShutdownIOSGameIfNeeded();
+  }
 }
 
-- (void)applicationWillResignActive:(UIApplication *)pApplication
+- (void)sceneWillResignActive:(UIScene *)pScene
 {
-  (void)pApplication;
+  (void)pScene;
   self.displayLink.paused = YES;
 }
 
-- (void)applicationDidEnterBackground:(UIApplication *)pApplication
+- (void)sceneDidEnterBackground:(UIScene *)pScene
 {
-  (void)pApplication;
+  (void)pScene;
   self.displayLink.paused = YES;
 }
 
-- (void)applicationDidBecomeActive:(UIApplication *)pApplication
+- (void)sceneDidBecomeActive:(UIScene *)pScene
 {
-  (void)pApplication;
-  if (self.initialized && !self.shutdownDone)
+  (void)pScene;
+  if (s_bInitialized && !s_bShutdownDone)
     self.displayLink.paused = NO;
+}
+
+- (void)sceneDidDisconnect:(UIScene *)pScene
+{
+  (void)pScene;
+  [self stopDisplayLink];
+  ShutdownIOSGameIfNeeded();
+}
+
+@end
+
+@interface AlchemistraIOSAppDelegate : UIResponder <UIApplicationDelegate>
+@end
+
+@implementation AlchemistraIOSAppDelegate
+
+- (UISceneConfiguration *)application:(UIApplication *)pApplication
+    configurationForConnectingSceneSession:(UISceneSession *)pConnectingSceneSession
+                                   options:(UISceneConnectionOptions *)pOptions
+{
+  (void)pApplication;
+  (void)pOptions;
+  UISceneConfiguration *pConfig = [[UISceneConfiguration alloc] initWithName:@"Default Configuration"
+                                                                sessionRole:pConnectingSceneSession.role];
+  pConfig.delegateClass = [AlchemistraIOSSceneDelegate class];
+  return pConfig;
 }
 
 - (void)applicationWillTerminate:(UIApplication *)pApplication
 {
   (void)pApplication;
-  [self stopAndShutdown];
+  ShutdownIOSGameIfNeeded();
 }
 
 @end

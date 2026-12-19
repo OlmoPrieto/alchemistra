@@ -532,12 +532,12 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
           if (m_pFrameSemaphore)
           {
             ALCHEMISTRA_DISPATCH_RELEASE(m_pFrameSemaphore);
-            m_pFrameSemaphore = nullptr;
+            m_pFrameSemaphore = nil;
           }
           if (m_pRenderTargetSemaphore)
           {
             ALCHEMISTRA_DISPATCH_RELEASE(m_pRenderTargetSemaphore);
-            m_pRenderTargetSemaphore = nullptr;
+            m_pRenderTargetSemaphore = nil;
           }
 
           m_pMetalLayer = nil;
@@ -1530,8 +1530,8 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
       id<MTLBuffer> m_pRenderTargetVertexBuffer = nil;
       void *m_pRenderTargetVertexMapped = nullptr;
 
-      dispatch_semaphore_t m_pFrameSemaphore = nullptr;
-      dispatch_semaphore_t m_pRenderTargetSemaphore = nullptr;
+      dispatch_semaphore_t m_pFrameSemaphore = nil;
+      dispatch_semaphore_t m_pRenderTargetSemaphore = nil;
       uint64_t m_uScreenSubmitSerial = 0;
       std::atomic<uint64_t> m_uCompletedScreenSerial{0};
       uint64_t m_uRtSubmitSerial = 0;
@@ -2117,8 +2117,10 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
         if (!m_pMetalView || !m_pMetalLayer)
           return;
         CGFloat fScale = m_pMetalView.contentScaleFactor;
-        if (fScale <= 0.0 && m_pMetalView.window)
-          fScale = m_pMetalView.window.screen.nativeScale;
+        if (fScale <= 0.0 && m_pMetalView.window && m_pMetalView.window.windowScene)
+          fScale = m_pMetalView.window.windowScene.screen.nativeScale;
+        else if (fScale <= 0.0 && m_pMetalView.traitCollection.displayScale > 0.0)
+          fScale = m_pMetalView.traitCollection.displayScale;
         if (fScale <= 0.0)
           fScale = 1.0;
         m_pMetalLayer.contentsScale = fScale;

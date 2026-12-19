@@ -4,7 +4,7 @@
 
 #include "game/game_manager.h"
 #include "game/game.h"
-#include "ui/ui.h"
+#include "ui/UI.h"
 
 // ------------------------
 

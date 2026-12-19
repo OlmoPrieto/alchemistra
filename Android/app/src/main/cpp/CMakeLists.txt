@@ -69,4 +69,7 @@ target_compile_definitions(alchemistra PRIVATE
   HAS_GETNAMEINFO=1
 )
 target_link_options(alchemistra PRIVATE "-u" "ANativeActivity_onCreate")
+if(ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64")
+  target_link_options(alchemistra PRIVATE "-Wl,-z,max-page-size=16384")
+endif()
 target_link_libraries(alchemistra PRIVATE native_app_glue vulkan android log)

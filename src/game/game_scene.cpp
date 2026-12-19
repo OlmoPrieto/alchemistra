@@ -1,7 +1,7 @@
 #include "game/game_scene.h"
 
 #include "game/game_manager.h"
-#include "ui/ui.h"
+#include "ui/UI.h"
 
 // ------------------------
 

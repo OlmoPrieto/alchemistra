@@ -47,10 +47,9 @@ The APK is written under `app/build/outputs/apk/debug/`. Supported ABIs are
 - **Rendering & windowing:** Native Vulkan surface (`VK_KHR_android_surface`) and
   `android_main` / `ALooper_pollOnce` lifecycle are wired in `src/main.cpp` and
   `src/render/backends/vulkan/VulkanDevice.cpp`.
-- **APK asset loading (pending):** `render::ReadAssetBytes()` in
-  `src/render/core/Texture.cpp` is the shared entry point used by both textures
-  and Vulkan SPIR-V shaders. On Android it still needs `AAssetManager` support
-  to read files packaged inside the APK.
+- **APK asset loading:** `render::ReadAssetBytes()` in
+  `src/render/core/Texture.cpp` reads packaged textures (`assets/*.png`) and
+  SPIR-V shaders (`shaders/*.spv`) from the APK via `AAssetManager`.
 - **Persistent saves (pending):** Save paths are still relative to the current
   working directory and need to be mapped to Android internal storage later.
 - **Touch controls (pending):** `OnAndroidInputEvent` in `VulkanDevice.cpp` is

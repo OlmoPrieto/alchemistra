@@ -8,13 +8,21 @@
 #endif
 #elif defined(__APPLE__)
 #include <mach-o/dyld.h>
+#elif defined(__ANDROID__)
+#include <android/asset_manager.h>
+#include <android/log.h>
+#include <android_native_app_glue.h>
 #endif
 
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb/stb_image.h"
 
 #include "render/Texture.h"
+#if defined(__ANDROID__)
+#include "render/Window.h"
+#endif
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -42,6 +50,79 @@ namespace render
       }
       return true;
     }
+
+#if defined(__ANDROID__)
+    std::string NormalizeAndroidAssetPath(const std::string &sPath)
+    {
+      std::string sNormalized = sPath;
+      std::replace(sNormalized.begin(), sNormalized.end(), '\\', '/');
+      while (!sNormalized.empty())
+      {
+        if (sNormalized.compare(0, 2, "./") == 0)
+          sNormalized.erase(0, 2);
+        else if (sNormalized[0] == '/')
+          sNormalized.erase(0, 1);
+        else
+          break;
+      }
+      if (sNormalized.compare(0, 7, "assets/") == 0)
+        sNormalized.erase(0, 7);
+      return sNormalized;
+    }
+
+    bool ReadAndroidAsset(const std::string &sPath, std::vector<std::uint8_t> &vctOutBytes)
+    {
+      ::android_app *pApp = GetAndroidApp();
+      if (!pApp || !pApp->activity || !pApp->activity->assetManager)
+      {
+        __android_log_print(ANDROID_LOG_ERROR, "AlchemistraAssets",
+                            "AAssetManager is unavailable while loading asset: %s", sPath.c_str());
+        return false;
+      }
+
+      const std::string sAssetPath = NormalizeAndroidAssetPath(sPath);
+      if (sAssetPath.empty())
+        return false;
+
+      AAsset *pAsset = AAssetManager_open(pApp->activity->assetManager, sAssetPath.c_str(), AASSET_MODE_BUFFER);
+      if (!pAsset)
+      {
+        __android_log_print(ANDROID_LOG_ERROR, "AlchemistraAssets", "AAssetManager_open failed for: %s",
+                            sAssetPath.c_str());
+        return false;
+      }
+
+      const off64_t iLength = AAsset_getLength64(pAsset);
+      if (iLength <= 0 || (std::uint64_t)iLength > (std::uint64_t)std::numeric_limits<std::size_t>::max())
+      {
+        AAsset_close(pAsset);
+        __android_log_print(ANDROID_LOG_ERROR, "AlchemistraAssets", "Invalid APK asset length for: %s",
+                            sAssetPath.c_str());
+        return false;
+      }
+
+      const std::size_t uExpectedBytes = (std::size_t)iLength;
+      vctOutBytes.resize(uExpectedBytes);
+      std::size_t uTotalRead = 0;
+      while (uTotalRead < uExpectedBytes)
+      {
+        const int iRead = AAsset_read(pAsset, vctOutBytes.data() + uTotalRead, uExpectedBytes - uTotalRead);
+        if (iRead <= 0)
+          break;
+        uTotalRead += (std::size_t)iRead;
+      }
+      AAsset_close(pAsset);
+
+      if (uTotalRead != uExpectedBytes)
+      {
+        vctOutBytes.clear();
+        __android_log_print(ANDROID_LOG_ERROR, "AlchemistraAssets", "Short read on APK asset %s (%zu/%zu bytes)",
+                            sAssetPath.c_str(), uTotalRead, uExpectedBytes);
+        return false;
+      }
+      return true;
+    }
+#endif
   } // namespace
 
   bool ReadAssetBytes(const std::string &sPath, std::vector<std::uint8_t> &vctOutBytes)
@@ -51,8 +132,8 @@ namespace render
       return false;
 
 #if defined(__ANDROID__)
-    // TODO(android): Load APK assets via AAssetManager_open(pAssetManager, sRelativePath, AASSET_MODE_BUFFER)
-    // after stripping an optional leading "assets/" prefix.
+    if (ReadAndroidAsset(sPath, vctOutBytes))
+      return true;
     return ReadFileStream(sPath, vctOutBytes);
 #else
     if (ReadFileStream(sPath, vctOutBytes))

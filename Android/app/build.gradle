@@ -51,10 +51,19 @@ android {
   }
 }
 
+def ndkPathProvider = providers.provider { android.ndkDirectory?.absolutePath ?: "" }
+def vulkanSdkPathProvider = providers.environmentVariable("VULKAN_SDK").orElse("")
+
 def compileVulkanShaders = tasks.register("compileVulkanShaders") {
   description = "Compiles GLSL shaders into SPIR-V assets for the Android Vulkan backend."
   inputs.files(vulkanShaderFiles.collect { new File(shaderSourceDir, it) })
+  inputs.property("ndkDir", ndkPathProvider)
+  inputs.property("vulkanSdk", vulkanSdkPathProvider)
   outputs.dir(generatedVulkanAssetsDir)
+
+  def srcDir = shaderSourceDir
+  def outRootDir = generatedVulkanAssetsDir
+  def shaderNames = vulkanShaderFiles
 
   doLast {
     def osName = System.getProperty("os.name").toLowerCase(Locale.ROOT)
@@ -62,8 +71,9 @@ def compileVulkanShaders = tasks.register("compileVulkanShaders") {
     def glslcName = isWindows ? "glslc.exe" : "glslc"
     def candidates = []
 
-    def ndkDir = android.ndkDirectory
-    if (ndkDir != null) {
+    def ndkPath = ndkPathProvider.get()
+    if (ndkPath) {
+      def ndkDir = new File(ndkPath)
       def hostTags = isWindows
         ? ["windows-x86_64"]
         : (osName.contains("mac") ? ["darwin-arm64", "darwin-x86_64"] : ["linux-x86_64"])
@@ -72,7 +82,7 @@ def compileVulkanShaders = tasks.register("compileVulkanShaders") {
       }
     }
 
-    def vulkanSdk = System.getenv("VULKAN_SDK")
+    def vulkanSdk = vulkanSdkPathProvider.get()
     if (vulkanSdk) {
       candidates << new File(vulkanSdk, "Bin/${glslcName}")
       candidates << new File(vulkanSdk, "bin/${glslcName}")
@@ -81,11 +91,11 @@ def compileVulkanShaders = tasks.register("compileVulkanShaders") {
     def glslcFile = candidates.find { it.exists() && it.isFile() }
     def glslcCommand = glslcFile != null ? glslcFile.absolutePath : glslcName
 
-    def outShadersDir = new File(generatedVulkanAssetsDir.get().asFile, "shaders")
+    def outShadersDir = new File(outRootDir.get().asFile, "shaders")
     outShadersDir.mkdirs()
 
-    vulkanShaderFiles.each { shaderName ->
-      def srcFile = new File(shaderSourceDir, shaderName)
+    shaderNames.each { shaderName ->
+      def srcFile = new File(srcDir, shaderName)
       if (!srcFile.exists()) {
         throw new GradleException("Missing shader source file: ${srcFile.absolutePath}")
       }

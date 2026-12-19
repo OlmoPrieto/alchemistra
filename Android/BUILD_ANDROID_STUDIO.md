@@ -96,13 +96,11 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## 7. Runtime checks & Logcat
 
-Open **Logcat** in Android Studio and filter by tag **`AlchemistraVulkan`** (or package `com.alchemistra.game`):
+Open **Logcat** in Android Studio and filter by tags **`AlchemistraVulkan`** and **`AlchemistraAssets`** (or package `com.alchemistra.game`):
 
 - Confirm Vulkan instance, `VK_KHR_android_surface`, physical/logical device, and swapchain initialize without errors.
+- Confirm `shaders/*.spv` and `assets/*.png` load cleanly from the APK via `AAssetManager` and the `PLAY` button renders centered inside the letterboxed viewport.
 - Confirm sending the app to the background and resuming recreates the surface and swapchain cleanly.
-
-> **Important reminder before first runtime test:**
-> `render::ReadAssetBytes()` in `src/render/core/Texture.cpp` still needs your `AAssetManager` implementation on Android. Until that is implemented, the APK will compile and link cleanly, but loading `shaders/sprite.vert.spv` and `assets/*.png` from inside the APK will fail at runtime with `"Cannot open file: ..."`.
 
 ## 8. Troubleshooting
 
@@ -116,6 +114,5 @@ Open **Logcat** in Android Studio and filter by tag **`AlchemistraVulkan`** (or 
 - **Clean rebuild after CMake or shader changes**:
   - Run **Build → Clean Project** followed by **Build → Rebuild Project** (or `.\gradlew.bat clean assembleDebug`).
 - **Expected current limitations**:
-  - APK asset reading via `AAssetManager` in `src/render/core/Texture.cpp` is pending implementation.
   - Touch controls (`OnAndroidInputEvent` in `src/render/backends/vulkan/VulkanDevice.cpp`) are not mapped yet.
   - Save file paths are not yet redirected to Android internal storage (`activity->internalDataPath`).

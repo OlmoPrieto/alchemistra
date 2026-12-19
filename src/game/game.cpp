@@ -6,7 +6,7 @@
 #include <fstream>
 #include <filesystem>
 
-#include "ui/ui.h"
+#include "ui/UI.h"
 #include "game/game_manager.h"
 
 // ------------------------
