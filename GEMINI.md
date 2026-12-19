@@ -39,7 +39,7 @@ Follow the conventions below. If an established convention in the existing code 
 ### 3.1. Naming
 
 **Member variables**
-- Prefix member variables with `m_`.
+- Prefix member variables with `m_`, even in structs.
 
 ```cpp
 class CExample
