@@ -630,6 +630,8 @@ namespace render
         for (int i = 0; i < (int)m_mouseDown.size(); ++i)
           m_mouseDown[i] = glfwGetMouseButton(m_window, i) == GLFW_PRESS;
 #elif defined(__ANDROID__)
+        // Clear previous frame touch edges before pumping new Android motion/key events.
+        BeginAndroidTouchFrame();
         // Block while backgrounded so the native loop does not spin without an active surface.
         PumpAndroidEvents(!m_pAndroidWindow && !WindowShouldClose());
 #endif
@@ -719,6 +721,35 @@ namespace render
       {
         size_t i = (size_t)button;
         return i < m_mouseDown.size() && !m_mouseDown[i] && m_mousePrevious[i];
+      }
+      std::size_t GetTouchCount() const override
+      {
+#ifdef __ANDROID__
+        std::size_t uCount = 0;
+        for (const TouchPoint &oTouch : m_aoAndroidTouches)
+          if (oTouch.active)
+            ++uCount;
+        return uCount;
+#else
+        return 0;
+#endif
+      }
+      TouchPoint GetTouch(std::size_t uIndex) const override
+      {
+#ifdef __ANDROID__
+        std::size_t uCurrent = 0;
+        for (const TouchPoint &oTouch : m_aoAndroidTouches)
+        {
+          if (!oTouch.active)
+            continue;
+          if (uCurrent == uIndex)
+            return oTouch;
+          ++uCurrent;
+        }
+#else
+        (void)uIndex;
+#endif
+        return {};
       }
       int GetCharPressed() override
       {
@@ -1277,6 +1308,7 @@ namespace render
       bool m_bAndroidSwapchainDirty = false;
       Vec2 m_v2PointerPosition{};
       SafeAreaInsets m_oAndroidSafeInsets{};
+      std::array<TouchPoint, kMaxTouches> m_aoAndroidTouches{};
 #endif
       bool m_ready = false, m_recording = false, m_renderTargetRecording = false, m_targetFlip = false;
       WindowDesc m_windowDesc{};
@@ -2422,8 +2454,12 @@ namespace render
         case APP_CMD_TERM_WINDOW:
           pSelf->m_pAndroidWindow = nullptr;
           pSelf->m_bAndroidSurfaceDirty = true;
+          pSelf->ApplyAndroidTouchEvent(-1, {}, TouchPhase::Cancelled);
           if (pSelf->m_ready && !pSelf->m_recording)
             pSelf->DestroySwapchainAndSurface();
+          break;
+        case APP_CMD_PAUSE:
+          pSelf->ApplyAndroidTouchEvent(-1, {}, TouchPhase::Cancelled);
           break;
         case APP_CMD_WINDOW_RESIZED:
         case APP_CMD_CONTENT_RECT_CHANGED:
@@ -2458,11 +2494,127 @@ namespace render
         m_oAndroidSafeInsets.bottom = (float)std::clamp(iHeight - oRect.bottom, 0, iHeight);
       }
 
+      void BeginAndroidTouchFrame()
+      {
+        for (TouchPoint &oTouch : m_aoAndroidTouches)
+        {
+          oTouch.pressed = false;
+          if (oTouch.released)
+            oTouch = {};
+        }
+      }
+
+      void ApplyAndroidTouchEvent(std::int64_t iId, Vec2 v2Position, TouchPhase ePhase)
+      {
+        if (ePhase == TouchPhase::Cancelled && iId < 0)
+        {
+          for (TouchPoint &oTouch : m_aoAndroidTouches)
+            if (oTouch.active)
+              oTouch.released = true;
+          return;
+        }
+        TouchPoint *pExisting = nullptr;
+        TouchPoint *pFree = nullptr;
+        for (TouchPoint &oTouch : m_aoAndroidTouches)
+        {
+          if (oTouch.active && oTouch.id == iId)
+          {
+            pExisting = &oTouch;
+            break;
+          }
+          if (!oTouch.active && !pFree)
+            pFree = &oTouch;
+        }
+        if (ePhase == TouchPhase::Began)
+        {
+          TouchPoint *pTarget = pExisting ? pExisting : pFree;
+          if (!pTarget)
+            return;
+          pTarget->id = iId;
+          pTarget->position = v2Position;
+          pTarget->active = true;
+          pTarget->pressed = true;
+          pTarget->released = false;
+          m_v2PointerPosition = v2Position;
+        }
+        else if (ePhase == TouchPhase::Moved)
+        {
+          if (!pExisting)
+            return;
+          pExisting->position = v2Position;
+          m_v2PointerPosition = v2Position;
+        }
+        else if (ePhase == TouchPhase::Ended || ePhase == TouchPhase::Cancelled)
+        {
+          if (!pExisting)
+            return;
+          pExisting->position = v2Position;
+          pExisting->released = true;
+          m_v2PointerPosition = v2Position;
+        }
+      }
+
       static int32_t OnAndroidInputEvent(::android_app *pApp, AInputEvent *pEvent)
       {
-        // TODO(android): Map touch/motion AInputEvents to pointer state when mobile controls are implemented.
-        (void)pApp;
-        (void)pEvent;
+        auto *pSelf = static_cast<CVulkanDevice *>(pApp ? pApp->userData : nullptr);
+        if (!pSelf || !pEvent)
+          return 0;
+
+        const int32_t iEventType = AInputEvent_getType(pEvent);
+        if (iEventType == AINPUT_EVENT_TYPE_MOTION)
+        {
+          const int32_t iAction = AMotionEvent_getAction(pEvent);
+          const int32_t iMasked = iAction & AMOTION_EVENT_ACTION_MASK;
+          const std::size_t uPointerIndex =
+              (std::size_t)((iAction & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >>
+                            AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT);
+          const std::size_t uPointerCount = AMotionEvent_getPointerCount(pEvent);
+
+          switch (iMasked)
+          {
+          case AMOTION_EVENT_ACTION_DOWN:
+          case AMOTION_EVENT_ACTION_POINTER_DOWN:
+            if (uPointerIndex < uPointerCount)
+            {
+              const std::int64_t iId = (std::int64_t)AMotionEvent_getPointerId(pEvent, uPointerIndex);
+              const Vec2 v2Pos{AMotionEvent_getX(pEvent, uPointerIndex), AMotionEvent_getY(pEvent, uPointerIndex)};
+              pSelf->ApplyAndroidTouchEvent(iId, v2Pos, TouchPhase::Began);
+            }
+            return 1;
+          case AMOTION_EVENT_ACTION_MOVE:
+            for (std::size_t uIdx = 0; uIdx < uPointerCount; ++uIdx)
+            {
+              const std::int64_t iId = (std::int64_t)AMotionEvent_getPointerId(pEvent, uIdx);
+              const Vec2 v2Pos{AMotionEvent_getX(pEvent, uIdx), AMotionEvent_getY(pEvent, uIdx)};
+              pSelf->ApplyAndroidTouchEvent(iId, v2Pos, TouchPhase::Moved);
+            }
+            return 1;
+          case AMOTION_EVENT_ACTION_UP:
+          case AMOTION_EVENT_ACTION_POINTER_UP:
+            if (uPointerIndex < uPointerCount)
+            {
+              const std::int64_t iId = (std::int64_t)AMotionEvent_getPointerId(pEvent, uPointerIndex);
+              const Vec2 v2Pos{AMotionEvent_getX(pEvent, uPointerIndex), AMotionEvent_getY(pEvent, uPointerIndex)};
+              pSelf->ApplyAndroidTouchEvent(iId, v2Pos, TouchPhase::Ended);
+            }
+            return 1;
+          case AMOTION_EVENT_ACTION_CANCEL:
+            pSelf->ApplyAndroidTouchEvent(-1, {}, TouchPhase::Cancelled);
+            return 1;
+          default:
+            return 0;
+          }
+        }
+        if (iEventType == AINPUT_EVENT_TYPE_KEY)
+        {
+          const int32_t iKeyCode = AKeyEvent_getKeyCode(pEvent);
+          if (iKeyCode == AKEYCODE_BACK)
+          {
+            const int32_t iKeyAction = AKeyEvent_getAction(pEvent);
+            pSelf->m_keyDown[(std::size_t)Key::Escape] = (iKeyAction == AKEY_EVENT_ACTION_DOWN);
+            return 1;
+          }
+        }
         return 0;
       }
 

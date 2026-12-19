@@ -5,6 +5,7 @@
 #include "base/maths.h"
 #include "game/game.h"
 #include "game/scene.h"
+#include "input/input_manager.h"
 
 #include <memory>
 #include <string>
@@ -79,13 +80,21 @@ public:
     const float fDestY = fSafeY + (fSafeH - fDestH) * 0.5f;
     return { fDestX, fDestY, fDestW, fDestH };
   }
+  CInputManager& GetInputManager()
+  {
+    return m_oInputManager;
+  }
+  const CInputManager& GetInputManager() const
+  {
+    return m_oInputManager;
+  }
+  const SPointerState& GetPointer() const
+  {
+    return m_oInputManager.GetPointer();
+  }
   CVector2D GetMousePos() const
   {
-    const Rectangle oViewport = GetViewportRect();
-    const Vector2 v2Mouse = GetMousePosition();
-    const float fScaleX = oViewport.width > 0.0f ? (float)sm_uWindowWidth / oViewport.width : (1.0f / (float)sm_uRenderFactor);
-    const float fScaleY = oViewport.height > 0.0f ? (float)sm_uWindowHeight / oViewport.height : (1.0f / (float)sm_uRenderFactor);
-    return { (v2Mouse.x - oViewport.x) * fScaleX, (v2Mouse.y - oViewport.y) * fScaleY };
+    return m_oInputManager.GetPointer().m_v2Pos;
   }
   CVector2D GetMousePosSnappedToBackground(int32 _iSnappedTo = 32u)
   {
@@ -111,6 +120,7 @@ private:
   CGameManager();
   ~CGameManager();
 
+  CInputManager m_oInputManager;
   CScene* m_aoScenes[(uint8)EScenes::COUNT] = {nullptr};
   std::vector<uint8> m_vctPotionsRecipes[(uint8)EPotion::COUNT];
   std::pair<EPotion, uint8> m_aoPotions[(uint8)EPotion::COUNT];

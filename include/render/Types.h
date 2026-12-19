@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 namespace render
@@ -32,6 +33,25 @@ namespace render
     float top = 0.0f;
     float right = 0.0f;
     float bottom = 0.0f;
+  };
+
+  inline constexpr std::size_t kMaxTouches = 8;
+
+  enum class TouchPhase : std::uint8_t
+  {
+    Began,
+    Moved,
+    Ended,
+    Cancelled
+  };
+
+  struct TouchPoint
+  {
+    std::int64_t id = -1;
+    Vec2 position{};
+    bool active = false;
+    bool pressed = false;
+    bool released = false;
   };
 
   struct Texture

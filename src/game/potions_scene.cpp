@@ -46,8 +46,9 @@ void CPotionsScene::Init(const std::string& _sName)
 
 void CPotionsScene::Update(float _fDt)
 {
-  const CVector2D v2MousePos = CGameManager::GetInstance().GetMousePos();
-  const bool bIsLeftMouseButtonDown = IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+  const SPointerState& oPointer = CGameManager::GetInstance().GetPointer();
+  const CVector2D v2MousePos = oPointer.m_v2Pos;
+  const bool bIsLeftMouseButtonDown = oPointer.m_bDown;
 
   if (m_bIsDragging && bIsLeftMouseButtonDown == false)
   {

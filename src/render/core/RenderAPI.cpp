@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <limits>
 
 namespace render
@@ -17,6 +18,7 @@ namespace render
 #endif
 #if defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
     void *s_pIOSMetalView = nullptr;
+    std::deque<IOSTouchEvent> s_dqIOSTouchQueue;
 #endif
   }
 
@@ -259,6 +261,14 @@ namespace render
   {
     return s_bInitialized && Device().IsMouseButtonReleased(eButton);
   }
+  std::size_t GetTouchCount()
+  {
+    return s_bInitialized ? Device().GetTouchCount() : 0;
+  }
+  TouchPoint GetTouch(std::size_t uIndex)
+  {
+    return s_bInitialized ? Device().GetTouch(uIndex) : TouchPoint{};
+  }
   int GetCharPressed()
   {
     return s_bInitialized ? Device().GetCharPressed() : 0;
@@ -466,10 +476,27 @@ namespace render
   void SetIOSMetalView(void *pView)
   {
     s_pIOSMetalView = pView;
+    if (!pView)
+      s_dqIOSTouchQueue.clear();
   }
   void *GetIOSMetalView()
   {
     return s_pIOSMetalView;
+  }
+  void PushIOSTouchEvent(std::int64_t iId, Vec2 v2Position, TouchPhase ePhase)
+  {
+    static constexpr std::size_t kMaxPendingTouchEvents = 256;
+    if (s_dqIOSTouchQueue.size() >= kMaxPendingTouchEvents)
+      s_dqIOSTouchQueue.pop_front();
+    s_dqIOSTouchQueue.push_back({iId, v2Position, ePhase});
+  }
+  bool PopIOSTouchEvent(IOSTouchEvent &oOutEvent)
+  {
+    if (s_dqIOSTouchQueue.empty())
+      return false;
+    oOutEvent = s_dqIOSTouchQueue.front();
+    s_dqIOSTouchQueue.pop_front();
+    return true;
   }
 #endif
 } // namespace render

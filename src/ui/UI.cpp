@@ -34,7 +34,7 @@ namespace
 
   Vector2 GetVirtualMousePosition()
   {
-    const CVector2D v2Mouse = CGameManager::GetInstance().GetMousePos();
+    const CVector2D& v2Mouse = CGameManager::GetInstance().GetPointer().m_v2Pos;
     return { v2Mouse.x, v2Mouse.y };
   }
 
@@ -43,11 +43,17 @@ namespace
     if (!_bEnabled)
       return EUIElementState::DISABLED;
 
-    const Vector2 v2MousePos = GetVirtualMousePosition();
+    const SPointerState& oPointer = CGameManager::GetInstance().GetPointer();
+    if (!oPointer.m_bActive)
+      return EUIElementState::NORMAL;
+
+    const Vector2 v2MousePos = { oPointer.m_v2Pos.x, oPointer.m_v2Pos.y };
     if (!CheckCollisionPointRec(v2MousePos, _oBounds))
       return EUIElementState::NORMAL;
 
-    return IsMouseButtonDown(MOUSE_BUTTON_LEFT) ? EUIElementState::PRESSED : EUIElementState::HOVERED;
+    if (oPointer.m_bDown)
+      return EUIElementState::PRESSED;
+    return oPointer.m_bHasHover ? EUIElementState::HOVERED : EUIElementState::NORMAL;
   }
 
   void DrawFrame(const Rectangle& _oBounds, const SUIStateColors& _oColors, float _fBorderWidth, float _fCornerRadius)
@@ -177,9 +183,9 @@ void CButton::Draw(const char* _pText, const CVector2D& _v2Position, const SUIBu
   const CVector2D v2Size = CalculateSize(pText, _oConfig);
   const Rectangle oBounds = ToRectangle(_v2Position, v2Size);
   m_eState = GetElementState(oBounds, _oConfig.m_bEnabled);
-  const Vector2 v2MousePos = GetVirtualMousePosition();
-  m_bPressed = _oConfig.m_bEnabled && CheckCollisionPointRec(v2MousePos, oBounds) &&
-    IsMouseButtonReleased(MOUSE_BUTTON_LEFT);
+  const SPointerState& oPointer = CGameManager::GetInstance().GetPointer();
+  const Vector2 v2MousePos = { oPointer.m_v2Pos.x, oPointer.m_v2Pos.y };
+  m_bPressed = _oConfig.m_bEnabled && CheckCollisionPointRec(v2MousePos, oBounds) && oPointer.m_bReleased;
 
   const SUIStateColors& oColors = GetStateColors(_oConfig.m_oNormal, _oConfig.m_oHovered,
     _oConfig.m_oPressed, _oConfig.m_oDisabled, m_eState);
@@ -235,9 +241,9 @@ void CCheckbox::Draw(const char* _pText, bool* _pbValue, const CVector2D& _v2Pos
   const Rectangle& oInteractionBounds = _bOnlyBox ? oBoxBounds : oHitBounds;
   const bool bEnabled = _oConfig.m_bEnabled && _pbValue;
   m_eState = GetElementState(oInteractionBounds, bEnabled);
-  const Vector2 v2MousePos = GetVirtualMousePosition();
-  m_bChanged = bEnabled && CheckCollisionPointRec(v2MousePos, oInteractionBounds) &&
-    IsMouseButtonReleased(MOUSE_BUTTON_LEFT);
+  const SPointerState& oPointer = CGameManager::GetInstance().GetPointer();
+  const Vector2 v2MousePos = { oPointer.m_v2Pos.x, oPointer.m_v2Pos.y };
+  m_bChanged = bEnabled && CheckCollisionPointRec(v2MousePos, oInteractionBounds) && oPointer.m_bReleased;
   if (m_bChanged)
     *_pbValue = !*_pbValue;
 
@@ -294,9 +300,9 @@ void CInputText::Draw(std::string* _pText, const CVector2D& _v2Position, const S
   const Rectangle oBounds = ToRectangle(_v2Position, _oConfig.m_v2Size);
   const bool bEnabled = _oConfig.m_bEnabled && _pText;
   m_eState = GetElementState(oBounds, bEnabled);
-  const Vector2 v2MousePos = GetVirtualMousePosition();
-  const bool bClicked = bEnabled && CheckCollisionPointRec(v2MousePos, oBounds) &&
-    IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+  const SPointerState& oPointer = CGameManager::GetInstance().GetPointer();
+  const Vector2 v2MousePos = { oPointer.m_v2Pos.x, oPointer.m_v2Pos.y };
+  const bool bClicked = bEnabled && CheckCollisionPointRec(v2MousePos, oBounds) && oPointer.m_bPressed;
 
   if (bClicked)
   {
@@ -308,7 +314,7 @@ void CInputText::Draw(std::string* _pText, const CVector2D& _v2Position, const S
       _oConfig.m_iFontSize);
     s_dInputTextBlinkStart = GetTime();
   }
-  else if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && s_pFocusedInputText == _pText)
+  else if (oPointer.m_bPressed && s_pFocusedInputText == _pText)
   {
     s_pFocusedInputText = nullptr;
   }

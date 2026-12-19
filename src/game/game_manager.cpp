@@ -123,20 +123,23 @@ void CGameManager::Destroy()
 
 void CGameManager::Loop()
 {
-  m_bWantClose = IsKeyPressed(KEY_ESCAPE);
+  const float fDt = GetFrameTime();
+  m_oInputManager.Update(fDt, GetViewportRect(), (float)sm_uWindowWidth, (float)sm_uWindowHeight);
+
+  m_bWantClose = m_oInputManager.IsActionPressed(EInputAction::BACK_OR_PAUSE);
   
   const bool bCanChangeScene = m_aoScenes[m_uCurrentScene]->CanBeChanged();
 
-  if (bCanChangeScene && IsKeyPressed(KEY_RIGHT))
+  if (bCanChangeScene && m_oInputManager.IsActionPressed(EInputAction::SCENE_NEXT))
   {
     m_uCurrentScene = (m_uCurrentScene + 1) % (uint8)EScenes::COUNT;
   }
-  if (bCanChangeScene && IsKeyPressed(KEY_LEFT))
+  if (bCanChangeScene && m_oInputManager.IsActionPressed(EInputAction::SCENE_PREV))
   {
     m_uCurrentScene = std::abs((int32)(m_uCurrentScene + (uint8)EScenes::COUNT) - 1) % (uint8)EScenes::COUNT;
   }
 
-  m_aoScenes[m_uCurrentScene]->Update(GetFrameTime());
+  m_aoScenes[m_uCurrentScene]->Update(fDt);
 
   Draw();
 }

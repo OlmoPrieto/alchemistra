@@ -47,6 +47,7 @@ set(GAME_SOURCES
   "${PROJECT_ROOT}/src/game/inventory_scene.cpp"
   "${PROJECT_ROOT}/src/game/potions_scene.cpp"
   "${PROJECT_ROOT}/src/game/scene.cpp"
+  "${PROJECT_ROOT}/src/input/input_manager.cpp"
   "${PROJECT_ROOT}/src/ui/UI.cpp"
 )
 

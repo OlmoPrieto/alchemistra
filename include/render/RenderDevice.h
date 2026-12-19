@@ -72,6 +72,14 @@ namespace render
     {
       return false;
     }
+    virtual std::size_t GetTouchCount() const
+    {
+      return 0;
+    }
+    virtual TouchPoint GetTouch(std::size_t) const
+    {
+      return {};
+    }
     virtual int GetCharPressed()
     {
       return 0;

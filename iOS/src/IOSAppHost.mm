@@ -8,6 +8,7 @@
 #include "render/Window.h"
 
 #include <cmath>
+#include <cstdint>
 
 namespace
 {
@@ -86,6 +87,40 @@ namespace
       CGSizeMake(std::floor(oBounds.width * fScale + 0.5), std::floor(oBounds.height * fScale + 0.5));
   if (pLayer.drawableSize.width != oDrawableSize.width || pLayer.drawableSize.height != oDrawableSize.height)
     pLayer.drawableSize = oDrawableSize;
+}
+
+- (void)forwardTouches:(NSSet<UITouch *> *)pTouches phase:(render::TouchPhase)ePhase
+{
+  for (UITouch *pTouch in pTouches)
+  {
+    const CGPoint oLoc = [pTouch locationInView:self];
+    const std::int64_t iId = static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>((__bridge void *)pTouch));
+    render::PushIOSTouchEvent(iId, {(float)oLoc.x, (float)oLoc.y}, ePhase);
+  }
+}
+
+- (void)touchesBegan:(NSSet<UITouch *> *)pTouches withEvent:(UIEvent *)pEvent
+{
+  (void)pEvent;
+  [self forwardTouches:pTouches phase:render::TouchPhase::Began];
+}
+
+- (void)touchesMoved:(NSSet<UITouch *> *)pTouches withEvent:(UIEvent *)pEvent
+{
+  (void)pEvent;
+  [self forwardTouches:pTouches phase:render::TouchPhase::Moved];
+}
+
+- (void)touchesEnded:(NSSet<UITouch *> *)pTouches withEvent:(UIEvent *)pEvent
+{
+  (void)pEvent;
+  [self forwardTouches:pTouches phase:render::TouchPhase::Ended];
+}
+
+- (void)touchesCancelled:(NSSet<UITouch *> *)pTouches withEvent:(UIEvent *)pEvent
+{
+  (void)pEvent;
+  [self forwardTouches:pTouches phase:render::TouchPhase::Cancelled];
 }
 
 @end
@@ -182,12 +217,14 @@ namespace
 - (void)sceneWillResignActive:(UIScene *)pScene
 {
   (void)pScene;
+  render::PushIOSTouchEvent(-1, {}, render::TouchPhase::Cancelled);
   self.displayLink.paused = YES;
 }
 
 - (void)sceneDidEnterBackground:(UIScene *)pScene
 {
   (void)pScene;
+  render::PushIOSTouchEvent(-1, {}, render::TouchPhase::Cancelled);
   self.displayLink.paused = YES;
 }
 

@@ -69,13 +69,15 @@ void CGame::Init()
 
 void CGame::Update(float _fDt)
 {
-  if (IsKeyPressed(KEY_R))
+  const CInputManager& oInput = CGameManager::GetInstance().GetInputManager();
+
+  if (oInput.IsActionPressed(EInputAction::RESET_BOARD))
   {
     memset(m_auPlacedElements, 0, sizeof(uint8) * sm_uMaxHorizontalElements * sm_uMaxVerticalElements);
   }
 
-  const CVector2D v2MousePos = CGameManager::GetInstance().GetMousePos();
-  if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) &&
+  const CVector2D v2MousePos = oInput.GetPointer().m_v2Pos;
+  if (oInput.IsActionPressed(EInputAction::CONFIRM_DROP) &&
     v2MousePos.x >= sm_uBackgroundXPos && v2MousePos.x <= sm_uBackgroundXPos + sm_uBackgroundWidth &&
     v2MousePos.y >= sm_uBackgroundYPos && v2MousePos.y <= sm_uBackgroundYPos + sm_uBackgroundHeight
     )
@@ -175,7 +177,7 @@ void CGame::Update(float _fDt)
     m_oPendingElements = GetRandomPendingElements();
   }
 
-  if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT))
+  if (oInput.IsActionPressed(EInputAction::ROTATE_PIECE))
   {
     // Rotate pending elements clockwise
     m_ePendingElementsState = (EPendingElementsState)(((uint8)m_ePendingElementsState + 1) & ((uint8)EPendingElementsState::COUNT - 1));

@@ -67,6 +67,8 @@ namespace render
   bool IsMouseButtonPressed(MouseButton eButton);
   bool IsMouseButtonDown(MouseButton eButton);
   bool IsMouseButtonReleased(MouseButton eButton);
+  std::size_t GetTouchCount();
+  TouchPoint GetTouch(std::size_t uIndex);
   int GetCharPressed();
   const char *GetClipboardText();
   bool IsWindowReady();

@@ -759,7 +759,11 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
             m_abMousePrevious[uIndex] = m_abMouseDown[uIndex];
 
 #if TARGET_OS_IPHONE
-          // UIKit delivers events through the main run loop; touch input will populate pointer state later.
+          // Clear previous frame touch edges, then drain queued UIKit touch events into the active table.
+          BeginIOSTouchFrame();
+          IOSTouchEvent oTouchEvent{};
+          while (PopIOSTouchEvent(oTouchEvent))
+            ApplyIOSTouchEvent(oTouchEvent);
 #else
           for (;;)
           {
@@ -865,6 +869,37 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
       {
         const size_t uIndex = (size_t)eButton;
         return uIndex < m_abMouseDown.size() && !m_abMouseDown[uIndex] && m_abMousePrevious[uIndex];
+      }
+
+      std::size_t GetTouchCount() const override
+      {
+#if TARGET_OS_IPHONE
+        std::size_t uCount = 0;
+        for (const TouchPoint &oTouch : m_aoIOSTouches)
+          if (oTouch.active)
+            ++uCount;
+        return uCount;
+#else
+        return 0;
+#endif
+      }
+
+      TouchPoint GetTouch(std::size_t uIndex) const override
+      {
+#if TARGET_OS_IPHONE
+        std::size_t uCurrent = 0;
+        for (const TouchPoint &oTouch : m_aoIOSTouches)
+        {
+          if (!oTouch.active)
+            continue;
+          if (uCurrent == uIndex)
+            return oTouch;
+          ++uCurrent;
+        }
+#else
+        (void)uIndex;
+#endif
+        return {};
       }
 
       int GetCharPressed() override
@@ -1509,6 +1544,7 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
       WindowDesc m_oWindowDesc{};
 #if TARGET_OS_IPHONE
       UIView *m_pMetalView = nil;
+      std::array<TouchPoint, kMaxTouches> m_aoIOSTouches{};
 #else
       NSWindow *m_pWindow = nil;
       AlchemistraMetalView *m_pMetalView = nil;
@@ -2112,6 +2148,66 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
       }
 
 #if TARGET_OS_IPHONE
+      void BeginIOSTouchFrame()
+      {
+        for (TouchPoint &oTouch : m_aoIOSTouches)
+        {
+          oTouch.pressed = false;
+          if (oTouch.released)
+            oTouch = {};
+        }
+      }
+
+      void ApplyIOSTouchEvent(const IOSTouchEvent &oEvent)
+      {
+        if (oEvent.phase == TouchPhase::Cancelled && oEvent.id < 0)
+        {
+          for (TouchPoint &oTouch : m_aoIOSTouches)
+            if (oTouch.active)
+              oTouch.released = true;
+          return;
+        }
+        TouchPoint *pExisting = nullptr;
+        TouchPoint *pFree = nullptr;
+        for (TouchPoint &oTouch : m_aoIOSTouches)
+        {
+          if (oTouch.active && oTouch.id == oEvent.id)
+          {
+            pExisting = &oTouch;
+            break;
+          }
+          if (!oTouch.active && !pFree)
+            pFree = &oTouch;
+        }
+        if (oEvent.phase == TouchPhase::Began)
+        {
+          TouchPoint *pTarget = pExisting ? pExisting : pFree;
+          if (!pTarget)
+            return;
+          pTarget->id = oEvent.id;
+          pTarget->position = oEvent.position;
+          pTarget->active = true;
+          pTarget->pressed = true;
+          pTarget->released = false;
+          m_v2MousePos = oEvent.position;
+        }
+        else if (oEvent.phase == TouchPhase::Moved)
+        {
+          if (!pExisting)
+            return;
+          pExisting->position = oEvent.position;
+          m_v2MousePos = oEvent.position;
+        }
+        else if (oEvent.phase == TouchPhase::Ended || oEvent.phase == TouchPhase::Cancelled)
+        {
+          if (!pExisting)
+            return;
+          pExisting->position = oEvent.position;
+          pExisting->released = true;
+          m_v2MousePos = oEvent.position;
+        }
+      }
+
       void UpdateIOSDrawableSize()
       {
         if (!m_pMetalView || !m_pMetalLayer)
