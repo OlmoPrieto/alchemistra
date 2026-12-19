@@ -40,6 +40,9 @@ namespace render
       void DrawLine(Vec2, Vec2, float, Color) override
       {
       }
+      void DrawTriangleFilled(Vec2, Vec2, Vec2, Color) override
+      {
+      }
       void DrawTexture(Texture, Rect, Rect, Color) override
       {
       }

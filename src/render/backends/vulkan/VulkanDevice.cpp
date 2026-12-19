@@ -197,6 +197,7 @@ namespace render
             PumpAndroidEvents(true);
           if (!m_pAndroidWindow)
             throw std::runtime_error("Android native window was destroyed before Vulkan initialization");
+          UpdateAndroidSafeAreaInsets();
 #endif
           m_started = std::chrono::steady_clock::now();
           m_lastFrame = m_started;
@@ -675,6 +676,14 @@ namespace render
         return m_extent.height > 0 ? (int)m_extent.height : m_windowDesc.height;
 #endif
       }
+      SafeAreaInsets GetSafeAreaInsets() const override
+      {
+#ifdef __ANDROID__
+        return m_oAndroidSafeInsets;
+#else
+        return {};
+#endif
+      }
       Vec2 GetMousePosition() const override
       {
 #ifdef _WIN32
@@ -767,15 +776,16 @@ namespace render
           return;
         if (radius <= 0.01f)
         {
-          AddQuad(m_whiteTexture.id, {rect.x, rect.y}, {rect.x + rect.width, rect.y},
-                  {rect.x + rect.width, rect.y + rect.height}, {rect.x, rect.y + rect.height}, color);
-          if (border > 0)
+          if (border <= 0.0f)
           {
-            DrawLine({rect.x, rect.y}, {rect.x + rect.width, rect.y}, border, color);
-            DrawLine({rect.x + rect.width, rect.y}, {rect.x + rect.width, rect.y + rect.height}, border, color);
-            DrawLine({rect.x + rect.width, rect.y + rect.height}, {rect.x, rect.y + rect.height}, border, color);
-            DrawLine({rect.x, rect.y + rect.height}, {rect.x, rect.y}, border, color);
+            AddQuad(m_whiteTexture.id, {rect.x, rect.y}, {rect.x + rect.width, rect.y},
+                    {rect.x + rect.width, rect.y + rect.height}, {rect.x, rect.y + rect.height}, color);
+            return;
           }
+          DrawLine({rect.x, rect.y}, {rect.x + rect.width, rect.y}, border, color);
+          DrawLine({rect.x + rect.width, rect.y}, {rect.x + rect.width, rect.y + rect.height}, border, color);
+          DrawLine({rect.x + rect.width, rect.y + rect.height}, {rect.x, rect.y + rect.height}, border, color);
+          DrawLine({rect.x, rect.y + rect.height}, {rect.x, rect.y}, border, color);
           return;
         }
         radius = std::clamp(radius, 0.0f, std::min(rect.width, rect.height) * 0.5f);
@@ -814,6 +824,11 @@ namespace render
         const float ny = dx * thickness * 0.5f / length;
         AddQuad(m_whiteTexture.id, {from.x + nx, from.y + ny}, {to.x + nx, to.y + ny}, {to.x - nx, to.y - ny},
                 {from.x - nx, from.y - ny}, color);
+      }
+
+      void DrawTriangleFilled(Vec2 v2A, Vec2 v2B, Vec2 v2C, Color oColor) override
+      {
+        AddTriangle(m_whiteTexture.id, v2A, v2B, v2C, oColor);
       }
 
       void DrawTexture(Texture texture, Rect source, Rect destination, Color tint) override
@@ -1261,6 +1276,7 @@ namespace render
       bool m_bAndroidSurfaceDirty = false;
       bool m_bAndroidSwapchainDirty = false;
       Vec2 m_v2PointerPosition{};
+      SafeAreaInsets m_oAndroidSafeInsets{};
 #endif
       bool m_ready = false, m_recording = false, m_renderTargetRecording = false, m_targetFlip = false;
       WindowDesc m_windowDesc{};
@@ -2398,6 +2414,8 @@ namespace render
         {
         case APP_CMD_INIT_WINDOW:
           pSelf->m_pAndroidWindow = pApp->window;
+          pSelf->UpdateAndroidSafeAreaInsets();
+          pSelf->ResetFrameClock();
           if (pSelf->m_ready && pSelf->m_pAndroidWindow)
             pSelf->m_bAndroidSurfaceDirty = true;
           break;
@@ -2409,7 +2427,12 @@ namespace render
           break;
         case APP_CMD_WINDOW_RESIZED:
         case APP_CMD_CONTENT_RECT_CHANGED:
+          pSelf->UpdateAndroidSafeAreaInsets();
           pSelf->m_bAndroidSwapchainDirty = true;
+          break;
+        case APP_CMD_RESUME:
+        case APP_CMD_GAINED_FOCUS:
+          pSelf->ResetFrameClock();
           break;
         case APP_CMD_DESTROY:
           pSelf->m_bAndroidDestroyRequested = true;
@@ -2417,6 +2440,22 @@ namespace render
         default:
           break;
         }
+      }
+
+      void UpdateAndroidSafeAreaInsets()
+      {
+        m_oAndroidSafeInsets = {};
+        if (!m_pAndroidApp || !m_pAndroidWindow)
+          return;
+        const int iWidth = ANativeWindow_getWidth(m_pAndroidWindow);
+        const int iHeight = ANativeWindow_getHeight(m_pAndroidWindow);
+        const ARect &oRect = m_pAndroidApp->contentRect;
+        if (iWidth <= 0 || iHeight <= 0 || oRect.right <= oRect.left || oRect.bottom <= oRect.top)
+          return;
+        m_oAndroidSafeInsets.left = (float)std::clamp(oRect.left, 0, iWidth);
+        m_oAndroidSafeInsets.top = (float)std::clamp(oRect.top, 0, iHeight);
+        m_oAndroidSafeInsets.right = (float)std::clamp(iWidth - oRect.right, 0, iWidth);
+        m_oAndroidSafeInsets.bottom = (float)std::clamp(iHeight - oRect.bottom, 0, iHeight);
       }
 
       static int32_t OnAndroidInputEvent(::android_app *pApp, AInputEvent *pEvent)
@@ -2577,8 +2616,15 @@ namespace render
         CreateFramebuffers();
         return true;
       }
+      void ResetFrameClock()
+      {
+        m_lastFrame = std::chrono::steady_clock::now();
+        m_frameTime = 1.0f / 60.0f;
+      }
       void ThrottleFrame()
       {
+        static constexpr float kMaxFrameTime = 0.1f;
+        static constexpr float kResumeResetThreshold = 0.25f;
         auto now = std::chrono::steady_clock::now();
         if (m_targetFps)
         {
@@ -2588,7 +2634,11 @@ namespace render
             std::this_thread::sleep_for(target - elapsed);
         }
         now = std::chrono::steady_clock::now();
-        m_frameTime = std::chrono::duration<float>(now - m_lastFrame).count();
+        const float fRawDelta = std::chrono::duration<float>(now - m_lastFrame).count();
+        if (!std::isfinite(fRawDelta) || fRawDelta < 0.0f || fRawDelta > kResumeResetThreshold)
+          m_frameTime = 1.0f / 60.0f;
+        else
+          m_frameTime = std::min(fRawDelta, kMaxFrameTime);
         m_lastFrame = now;
       }
     };

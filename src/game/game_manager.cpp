@@ -164,10 +164,10 @@ void CGameManager::Draw()
                             bFlipRenderTarget ? -(float)m_oRenderTarget.texture.height
                                               : (float)m_oRenderTarget.texture.height };
 
-  // DestRect size will be the total size of the current physical window
-  Rectangle oDestRect = { 0.0f, 0.0f, (float)GetScreenWidth(), (float)GetScreenHeight() };
+  // Letterbox inside the safe area while preserving the virtual 384x682 aspect ratio.
+  const Rectangle oDestRect = GetViewportRect();
 
-  // Draw virtual canvas stretching perfectly in the big window
+  // Draw virtual canvas centered inside the letterboxed viewport.
   DrawTexturePro(m_oRenderTarget.texture, oSourceRect, oDestRect, Vector2{ 0.0f, 0.0f }, 0.0f, WHITE);
 
   // --------------

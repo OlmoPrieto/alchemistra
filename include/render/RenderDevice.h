@@ -44,6 +44,10 @@ namespace render
     {
       return 0;
     }
+    virtual SafeAreaInsets GetSafeAreaInsets() const
+    {
+      return {};
+    }
     virtual Vec2 GetMousePosition() const
     {
       return {};
@@ -82,6 +86,7 @@ namespace render
     // Drawing calls enqueue or record 2D content; implementations may batch compatible primitives.
     virtual void DrawRect(Rect oRect, Color oColor, float fRadius = 0.0f, float fBorder = 0.0f) = 0;
     virtual void DrawLine(Vec2 v2From, Vec2 v2To, float fThickness, Color oColor) = 0;
+    virtual void DrawTriangleFilled(Vec2 v2A, Vec2 v2B, Vec2 v2C, Color oColor) = 0;
     virtual void DrawTexture(Texture oTexture, Rect oSource, Rect oDestination, Color oTint) = 0;
     virtual void DrawTexturePro(Texture oTexture, Rect oSource, Rect oDestination, Vec2, float, Color oTint)
     {

@@ -820,6 +820,18 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
         return m_oWindowDesc.height;
       }
 
+      SafeAreaInsets GetSafeAreaInsets() const override
+      {
+#if TARGET_OS_IPHONE
+        if (m_pMetalView)
+        {
+          const UIEdgeInsets oInsets = m_pMetalView.safeAreaInsets;
+          return {(float)oInsets.left, (float)oInsets.top, (float)oInsets.right, (float)oInsets.bottom};
+        }
+#endif
+        return {};
+      }
+
       Vec2 GetMousePosition() const override
       {
         return m_v2MousePos;
@@ -961,6 +973,11 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
         const float fNy = fDx * fThickness * 0.5f / fLength;
         AddQuad(m_oWhiteTexture.id, {v2From.x + fNx, v2From.y + fNy}, {v2To.x + fNx, v2To.y + fNy},
                 {v2To.x - fNx, v2To.y - fNy}, {v2From.x - fNx, v2From.y - fNy}, oColor);
+      }
+
+      void DrawTriangleFilled(Vec2 v2A, Vec2 v2B, Vec2 v2C, Color oColor) override
+      {
+        AddTriangle(m_oWhiteTexture.id, v2A, v2B, v2C, oColor);
       }
 
       void DrawTexture(Texture oTexture, Rect oSource, Rect oDestination, Color oTint) override
@@ -2225,6 +2242,8 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
 
       void ThrottleFrame()
       {
+        static constexpr float kMaxFrameTime = 0.1f;
+        static constexpr float kResumeResetThreshold = 0.25f;
         auto oNow = std::chrono::steady_clock::now();
 #if !TARGET_OS_IPHONE
         if (m_uTargetFps)
@@ -2236,7 +2255,11 @@ fragment float4 TriangleFragmentMain(TriangleOut in [[stage_in]])
         }
         oNow = std::chrono::steady_clock::now();
 #endif
-        m_fFrameTime = std::chrono::duration<float>(oNow - m_oLastFrame).count();
+        const float fRawDelta = std::chrono::duration<float>(oNow - m_oLastFrame).count();
+        if (!std::isfinite(fRawDelta) || fRawDelta < 0.0f || fRawDelta > kResumeResetThreshold)
+          m_fFrameTime = 1.0f / 60.0f;
+        else
+          m_fFrameTime = std::min(fRawDelta, kMaxFrameTime);
         m_oLastFrame = oNow;
       }
     };

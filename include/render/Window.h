@@ -21,6 +21,7 @@ namespace render
   double GetTime();
   int GetScreenWidth();
   int GetScreenHeight();
+  SafeAreaInsets GetSafeAreaInsets();
   Vec2 GetMousePosition();
   int GetMouseX();
   int GetMouseY();

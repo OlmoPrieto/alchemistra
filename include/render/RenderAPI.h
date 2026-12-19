@@ -58,6 +58,7 @@ namespace render
   double GetTime();
   int GetScreenWidth();
   int GetScreenHeight();
+  SafeAreaInsets GetSafeAreaInsets();
   Vec2 GetMousePosition();
   int GetMouseX();
   int GetMouseY();
@@ -92,6 +93,18 @@ namespace render
   {
     Device().DrawRect({(float)iX, (float)iY, (float)iWidth, (float)iHeight}, oColor);
   }
+  inline void DrawRectangleLines(Rect oRect, float fThickness, Color oColor)
+  {
+    Device().DrawRect(oRect, oColor, 0.0f, fThickness);
+  }
+  inline void DrawRectangleLines(int iX, int iY, int iWidth, int iHeight, Color oColor)
+  {
+    Device().DrawRect({(float)iX, (float)iY, (float)iWidth, (float)iHeight}, oColor, 0.0f, 1.0f);
+  }
+  inline void DrawRectangleLinesEx(Rect oRect, float fThickness, Color oColor)
+  {
+    Device().DrawRect(oRect, oColor, 0.0f, fThickness);
+  }
   inline void DrawRoundedRectangle(Rect oRect, float fRadius, Color oColor)
   {
     Device().DrawRect(oRect, oColor, fRadius * (oRect.width < oRect.height ? oRect.width : oRect.height) * 0.5f);
@@ -120,6 +133,43 @@ namespace render
   inline void DrawLineEx(Vec2 v2From, Vec2 v2To, float fThickness, Color oColor)
   {
     Device().DrawLine(v2From, v2To, fThickness, oColor);
+  }
+  void DrawLineDashed(Vec2 v2From, Vec2 v2To, float fThickness, float fDashLength, float fGapLength, Color oColor);
+  void DrawPolyline(const Vec2 *av2Points, std::size_t uCount, float fThickness, Color oColor, bool bClosed = false);
+  inline void DrawLineStrip(const Vec2 *av2Points, int iPointCount, Color oColor)
+  {
+    if (iPointCount > 1)
+      DrawPolyline(av2Points, (std::size_t)iPointCount, 1.0f, oColor, false);
+  }
+  inline void DrawTriangle(Vec2 v2A, Vec2 v2B, Vec2 v2C, Color oColor)
+  {
+    Device().DrawTriangleFilled(v2A, v2B, v2C, oColor);
+  }
+  void DrawTriangleLines(Vec2 v2A, Vec2 v2B, Vec2 v2C, Color oColor, float fThickness = 1.0f);
+  void DrawCircle(Vec2 v2Center, float fRadius, Color oColor, int iSegments = 36);
+  inline void DrawCircle(int iCenterX, int iCenterY, float fRadius, Color oColor)
+  {
+    DrawCircle({(float)iCenterX, (float)iCenterY}, fRadius, oColor);
+  }
+  inline void DrawCircleV(Vec2 v2Center, float fRadius, Color oColor)
+  {
+    DrawCircle(v2Center, fRadius, oColor);
+  }
+  void DrawCircleLines(Vec2 v2Center, float fRadius, float fThickness, Color oColor, int iSegments = 36);
+  inline void DrawCircleLines(int iCenterX, int iCenterY, float fRadius, Color oColor)
+  {
+    DrawCircleLines({(float)iCenterX, (float)iCenterY}, fRadius, 1.0f, oColor);
+  }
+  void DrawRing(Vec2 v2Center, float fInnerRadius, float fOuterRadius, float fStartAngleDeg, float fEndAngleDeg,
+                int iSegments, Color oColor);
+  void DrawEllipse(Vec2 v2Center, float fRadiusX, float fRadiusY, Color oColor, int iSegments = 36);
+  void DrawEllipseLines(Vec2 v2Center, float fRadiusX, float fRadiusY, float fThickness, Color oColor,
+                        int iSegments = 36);
+  void DrawPoly(Vec2 v2Center, int iSides, float fRadius, float fRotationDeg, Color oColor);
+  void DrawPolyLinesEx(Vec2 v2Center, int iSides, float fRadius, float fRotationDeg, float fThickness, Color oColor);
+  inline void DrawPolyLines(Vec2 v2Center, int iSides, float fRadius, float fRotationDeg, Color oColor)
+  {
+    DrawPolyLinesEx(v2Center, iSides, fRadius, fRotationDeg, 1.0f, oColor);
   }
   inline void DrawTexture(Texture oTexture, Rect oDestination, Color oTint = White)
   {

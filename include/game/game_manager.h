@@ -50,14 +50,42 @@ public:
   void Destroy();
   void Loop();
   void Draw();
+  Rectangle GetViewportRect() const
+  {
+    const float fScreenWidth = (float)GetScreenWidth();
+    const float fScreenHeight = (float)GetScreenHeight();
+    if (fScreenWidth <= 0.0f || fScreenHeight <= 0.0f)
+      return { 0.0f, 0.0f, (float)sm_uVirtualWindowWidth, (float)sm_uVirtualWindowHeight };
+
+    const SafeAreaInsets oInsets = GetSafeAreaInsets();
+    float fSafeX = oInsets.left > 0.0f ? oInsets.left : 0.0f;
+    float fSafeY = oInsets.top > 0.0f ? oInsets.top : 0.0f;
+    float fSafeW = fScreenWidth - fSafeX - (oInsets.right > 0.0f ? oInsets.right : 0.0f);
+    float fSafeH = fScreenHeight - fSafeY - (oInsets.bottom > 0.0f ? oInsets.bottom : 0.0f);
+    if (fSafeW <= 1.0f || fSafeH <= 1.0f)
+    {
+      fSafeX = 0.0f;
+      fSafeY = 0.0f;
+      fSafeW = fScreenWidth;
+      fSafeH = fScreenHeight;
+    }
+
+    const float fScaleX = fSafeW / (float)sm_uWindowWidth;
+    const float fScaleY = fSafeH / (float)sm_uWindowHeight;
+    const float fScale = fScaleX < fScaleY ? fScaleX : fScaleY;
+    const float fDestW = (float)sm_uWindowWidth * fScale;
+    const float fDestH = (float)sm_uWindowHeight * fScale;
+    const float fDestX = fSafeX + (fSafeW - fDestW) * 0.5f;
+    const float fDestY = fSafeY + (fSafeH - fDestH) * 0.5f;
+    return { fDestX, fDestY, fDestW, fDestH };
+  }
   CVector2D GetMousePos() const
   {
-    const int iScreenWidth = GetScreenWidth();
-    const int iScreenHeight = GetScreenHeight();
-    const float fScaleX = iScreenWidth > 0 ? (float)sm_uWindowWidth / (float)iScreenWidth : (1.0f / (float)sm_uRenderFactor);
-    const float fScaleY = iScreenHeight > 0 ? (float)sm_uWindowHeight / (float)iScreenHeight : (1.0f / (float)sm_uRenderFactor);
+    const Rectangle oViewport = GetViewportRect();
     const Vector2 v2Mouse = GetMousePosition();
-    return { v2Mouse.x * fScaleX, v2Mouse.y * fScaleY };
+    const float fScaleX = oViewport.width > 0.0f ? (float)sm_uWindowWidth / oViewport.width : (1.0f / (float)sm_uRenderFactor);
+    const float fScaleY = oViewport.height > 0.0f ? (float)sm_uWindowHeight / oViewport.height : (1.0f / (float)sm_uRenderFactor);
+    return { (v2Mouse.x - oViewport.x) * fScaleX, (v2Mouse.y - oViewport.y) * fScaleY };
   }
   CVector2D GetMousePosSnappedToBackground(int32 _iSnappedTo = 32u)
   {

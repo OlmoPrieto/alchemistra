@@ -22,6 +22,8 @@
 
 #include "render/RenderDevice.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <unordered_map>
 #include <unordered_set>
@@ -125,7 +127,12 @@ namespace render
 
       float GetFrameTime() const override
       {
-        return ::GetFrameTime();
+        static constexpr float kMaxFrameTime = 0.1f;
+        static constexpr float kResumeResetThreshold = 0.25f;
+        const float fRawDelta = ::GetFrameTime();
+        if (!std::isfinite(fRawDelta) || fRawDelta < 0.0f || fRawDelta > kResumeResetThreshold)
+          return 1.0f / 60.0f;
+        return std::min(fRawDelta, kMaxFrameTime);
       }
 
       double GetTime() const override
@@ -212,6 +219,15 @@ namespace render
       void DrawLine(Vec2 v2From, Vec2 v2To, float fThickness, Color oColor) override
       {
         ::DrawLineEx(ToRaylib(v2From), ToRaylib(v2To), fThickness, ToRaylib(oColor));
+      }
+
+      void DrawTriangleFilled(Vec2 v2A, Vec2 v2B, Vec2 v2C, Color oColor) override
+      {
+        // Raylib's DrawTriangle culls clockwise triangles in Y-down screen space; enforce CCW winding.
+        const float fCross = (v2B.x - v2A.x) * (v2C.y - v2A.y) - (v2B.y - v2A.y) * (v2C.x - v2A.x);
+        if (fCross > 0.0f)
+          std::swap(v2B, v2C);
+        ::DrawTriangle(ToRaylib(v2A), ToRaylib(v2B), ToRaylib(v2C), ToRaylib(oColor));
       }
 
       void DrawTexture(Texture oTexture, Rect oSource, Rect oDestination, Color oTint) override

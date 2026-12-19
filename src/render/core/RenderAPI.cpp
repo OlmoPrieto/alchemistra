@@ -1,5 +1,7 @@
 #include "render/RenderAPI.h"
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace render
@@ -221,6 +223,10 @@ namespace render
   {
     return s_bInitialized ? Device().GetScreenHeight() : 0;
   }
+  SafeAreaInsets GetSafeAreaInsets()
+  {
+    return s_bInitialized ? Device().GetSafeAreaInsets() : SafeAreaInsets{};
+  }
   Vec2 GetMousePosition()
   {
     return s_bInitialized ? Device().GetMousePosition() : Vec2{};
@@ -264,6 +270,187 @@ namespace render
   bool IsWindowReady()
   {
     return s_bInitialized;
+  }
+
+  void DrawLineDashed(Vec2 v2From, Vec2 v2To, float fThickness, float fDashLength, float fGapLength, Color oColor)
+  {
+    if (!s_bInitialized || fThickness <= 0.0f || fDashLength <= 0.0f)
+      return;
+    const float fDx = v2To.x - v2From.x;
+    const float fDy = v2To.y - v2From.y;
+    const float fLength = std::sqrt(fDx * fDx + fDy * fDy);
+    if (fLength <= 0.001f)
+      return;
+    if (fGapLength <= 0.0f)
+    {
+      Device().DrawLine(v2From, v2To, fThickness, oColor);
+      return;
+    }
+    const float fDirX = fDx / fLength;
+    const float fDirY = fDy / fLength;
+    const float fStep = fDashLength + fGapLength;
+    for (float fDist = 0.0f; fDist < fLength; fDist += fStep)
+    {
+      const float fEnd = std::min(fDist + fDashLength, fLength);
+      Device().DrawLine({v2From.x + fDirX * fDist, v2From.y + fDirY * fDist},
+                        {v2From.x + fDirX * fEnd, v2From.y + fDirY * fEnd}, fThickness, oColor);
+    }
+  }
+
+  void DrawPolyline(const Vec2 *av2Points, std::size_t uCount, float fThickness, Color oColor, bool bClosed)
+  {
+    if (!s_bInitialized || !av2Points || uCount < 2 || fThickness <= 0.0f)
+      return;
+    for (std::size_t uIndex = 0; uIndex + 1 < uCount; ++uIndex)
+      Device().DrawLine(av2Points[uIndex], av2Points[uIndex + 1], fThickness, oColor);
+    if (bClosed && uCount > 2)
+      Device().DrawLine(av2Points[uCount - 1], av2Points[0], fThickness, oColor);
+  }
+
+  void DrawTriangleLines(Vec2 v2A, Vec2 v2B, Vec2 v2C, Color oColor, float fThickness)
+  {
+    if (!s_bInitialized || fThickness <= 0.0f)
+      return;
+    Device().DrawLine(v2A, v2B, fThickness, oColor);
+    Device().DrawLine(v2B, v2C, fThickness, oColor);
+    Device().DrawLine(v2C, v2A, fThickness, oColor);
+  }
+
+  void DrawCircle(Vec2 v2Center, float fRadius, Color oColor, int iSegments)
+  {
+    DrawEllipse(v2Center, fRadius, fRadius, oColor, iSegments);
+  }
+
+  void DrawCircleLines(Vec2 v2Center, float fRadius, float fThickness, Color oColor, int iSegments)
+  {
+    DrawEllipseLines(v2Center, fRadius, fRadius, fThickness, oColor, iSegments);
+  }
+
+  void DrawRing(Vec2 v2Center, float fInnerRadius, float fOuterRadius, float fStartAngleDeg, float fEndAngleDeg,
+                int iSegments, Color oColor)
+  {
+    if (!s_bInitialized || fOuterRadius <= 0.0f)
+      return;
+    const float fInner = std::max(0.0f, fInnerRadius);
+    if (fInner >= fOuterRadius)
+      return;
+    const float fSweepDeg = fEndAngleDeg - fStartAngleDeg;
+    if (std::abs(fSweepDeg) <= 0.0001f)
+      return;
+    const int iCount = std::clamp(iSegments, 3, 256);
+    constexpr float kDegToRad = 0.017453292519943295f;
+    const float fStartRad = fStartAngleDeg * kDegToRad;
+    const float fStepRad = (fSweepDeg * kDegToRad) / (float)iCount;
+
+    float fPrevCos = std::cos(fStartRad);
+    float fPrevSin = std::sin(fStartRad);
+    for (int iIndex = 1; iIndex <= iCount; ++iIndex)
+    {
+      const float fAngle = fStartRad + fStepRad * (float)iIndex;
+      const float fCos = std::cos(fAngle);
+      const float fSin = std::sin(fAngle);
+      const Vec2 v2Outer0{v2Center.x + fPrevCos * fOuterRadius, v2Center.y + fPrevSin * fOuterRadius};
+      const Vec2 v2Outer1{v2Center.x + fCos * fOuterRadius, v2Center.y + fSin * fOuterRadius};
+      if (fInner <= 0.001f)
+      {
+        Device().DrawTriangleFilled(v2Center, v2Outer0, v2Outer1, oColor);
+      }
+      else
+      {
+        const Vec2 v2Inner0{v2Center.x + fPrevCos * fInner, v2Center.y + fPrevSin * fInner};
+        const Vec2 v2Inner1{v2Center.x + fCos * fInner, v2Center.y + fSin * fInner};
+        Device().DrawTriangleFilled(v2Outer0, v2Outer1, v2Inner1, oColor);
+        Device().DrawTriangleFilled(v2Outer0, v2Inner1, v2Inner0, oColor);
+      }
+      fPrevCos = fCos;
+      fPrevSin = fSin;
+    }
+  }
+
+  void DrawEllipse(Vec2 v2Center, float fRadiusX, float fRadiusY, Color oColor, int iSegments)
+  {
+    if (!s_bInitialized || fRadiusX <= 0.0f || fRadiusY <= 0.0f)
+      return;
+    const int iCount = std::clamp(iSegments, 3, 256);
+    constexpr float kTwoPi = 6.2831853071795864769f;
+    const float fStep = kTwoPi / (float)iCount;
+    Vec2 v2Prev{v2Center.x + fRadiusX, v2Center.y};
+    for (int iIndex = 1; iIndex <= iCount; ++iIndex)
+    {
+      const float fAngle = (iIndex == iCount) ? 0.0f : fStep * (float)iIndex;
+      const Vec2 v2Curr{v2Center.x + std::cos(fAngle) * fRadiusX, v2Center.y + std::sin(fAngle) * fRadiusY};
+      Device().DrawTriangleFilled(v2Center, v2Prev, v2Curr, oColor);
+      v2Prev = v2Curr;
+    }
+  }
+
+  void DrawEllipseLines(Vec2 v2Center, float fRadiusX, float fRadiusY, float fThickness, Color oColor, int iSegments)
+  {
+    if (!s_bInitialized || fRadiusX <= 0.0f || fRadiusY <= 0.0f || fThickness <= 0.0f)
+      return;
+    const float fHalf = fThickness * 0.5f;
+    const float fOuterX = fRadiusX + fHalf;
+    const float fOuterY = fRadiusY + fHalf;
+    const float fInnerX = std::max(0.0f, fRadiusX - fHalf);
+    const float fInnerY = std::max(0.0f, fRadiusY - fHalf);
+    if (fInnerX <= 0.001f || fInnerY <= 0.001f)
+    {
+      DrawEllipse(v2Center, fOuterX, fOuterY, oColor, iSegments);
+      return;
+    }
+    const int iCount = std::clamp(iSegments, 3, 256);
+    constexpr float kTwoPi = 6.2831853071795864769f;
+    const float fStep = kTwoPi / (float)iCount;
+    Vec2 v2PrevOuter{v2Center.x + fOuterX, v2Center.y};
+    Vec2 v2PrevInner{v2Center.x + fInnerX, v2Center.y};
+    for (int iIndex = 1; iIndex <= iCount; ++iIndex)
+    {
+      const float fAngle = (iIndex == iCount) ? 0.0f : fStep * (float)iIndex;
+      const float fCos = std::cos(fAngle);
+      const float fSin = std::sin(fAngle);
+      const Vec2 v2CurrOuter{v2Center.x + fCos * fOuterX, v2Center.y + fSin * fOuterY};
+      const Vec2 v2CurrInner{v2Center.x + fCos * fInnerX, v2Center.y + fSin * fInnerY};
+      Device().DrawTriangleFilled(v2PrevOuter, v2CurrOuter, v2CurrInner, oColor);
+      Device().DrawTriangleFilled(v2PrevOuter, v2CurrInner, v2PrevInner, oColor);
+      v2PrevOuter = v2CurrOuter;
+      v2PrevInner = v2CurrInner;
+    }
+  }
+
+  void DrawPoly(Vec2 v2Center, int iSides, float fRadius, float fRotationDeg, Color oColor)
+  {
+    if (!s_bInitialized || iSides < 3 || fRadius <= 0.0f)
+      return;
+    constexpr float kDegToRad = 0.017453292519943295f;
+    constexpr float kTwoPi = 6.2831853071795864769f;
+    const float fStartRad = fRotationDeg * kDegToRad;
+    const float fStep = kTwoPi / (float)iSides;
+    Vec2 v2Prev{v2Center.x + std::cos(fStartRad) * fRadius, v2Center.y + std::sin(fStartRad) * fRadius};
+    for (int iIndex = 1; iIndex <= iSides; ++iIndex)
+    {
+      const float fAngle = fStartRad + ((iIndex == iSides) ? 0.0f : fStep * (float)iIndex);
+      const Vec2 v2Curr{v2Center.x + std::cos(fAngle) * fRadius, v2Center.y + std::sin(fAngle) * fRadius};
+      Device().DrawTriangleFilled(v2Center, v2Prev, v2Curr, oColor);
+      v2Prev = v2Curr;
+    }
+  }
+
+  void DrawPolyLinesEx(Vec2 v2Center, int iSides, float fRadius, float fRotationDeg, float fThickness, Color oColor)
+  {
+    if (!s_bInitialized || iSides < 3 || fRadius <= 0.0f || fThickness <= 0.0f)
+      return;
+    constexpr float kDegToRad = 0.017453292519943295f;
+    constexpr float kTwoPi = 6.2831853071795864769f;
+    const float fStartRad = fRotationDeg * kDegToRad;
+    const float fStep = kTwoPi / (float)iSides;
+    Vec2 v2Prev{v2Center.x + std::cos(fStartRad) * fRadius, v2Center.y + std::sin(fStartRad) * fRadius};
+    for (int iIndex = 1; iIndex <= iSides; ++iIndex)
+    {
+      const float fAngle = fStartRad + ((iIndex == iSides) ? 0.0f : fStep * (float)iIndex);
+      const Vec2 v2Curr{v2Center.x + std::cos(fAngle) * fRadius, v2Center.y + std::sin(fAngle) * fRadius};
+      Device().DrawLine(v2Prev, v2Curr, fThickness, oColor);
+      v2Prev = v2Curr;
+    }
   }
 #ifdef __ANDROID__
   void SetAndroidApp(::android_app *pApp)
